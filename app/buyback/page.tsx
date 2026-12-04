@@ -239,6 +239,13 @@ export default async function BuybackPage({ searchParams }: Props) {
             <h2 id="faq-buyback" className="font-display text-2xl sm:text-3xl font-bold text-brand-ink">
               Tanya jawab buyback dinar
             </h2>
+            <p className="mt-2 text-sm text-gray-600">
+              Panduan lengkap:{" "}
+              <Link href="/artikel/cara-jual-buyback-dinar-emas" className="font-semibold text-brand-deep underline underline-offset-4">
+                cara jual (buyback) dinar emas
+              </Link>
+              .
+            </p>
             <div className="mt-6 divide-y divide-brand-olive/15 rounded-3xl border border-brand-olive/20 bg-white">
               {faqs.map(([q, a]) => (
                 <details key={q} className="group p-5">

@@ -7,6 +7,7 @@ import { versionLabel } from "@/lib/version";
 const MENU = [
   { href: "/#produk", label: "Harga Dinar" },
   { href: "/buyback", label: "Buyback" },
+  { href: "/artikel", label: "Artikel" },
   { href: "/#cara-beli", label: "Cara Beli" },
   { href: "/#kenapa", label: "Keunggulan" },
   { href: "/pesanan", label: "Cek Pesanan" },
