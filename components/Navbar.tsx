@@ -9,6 +9,7 @@ import { whatsappLink } from "@/lib/site";
 const LINKS = [
   { href: "/#produk", label: "Harga" },
   { href: "/buyback", label: "Buyback" },
+  { href: "/artikel", label: "Artikel" },
   { href: "/#cara-beli", label: "Cara Beli" },
   { href: "/#kenapa", label: "Keunggulan" },
   { href: "/pesanan", label: "Cek Pesanan" },
