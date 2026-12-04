@@ -77,23 +77,32 @@ function StockLabel({ stock }: { stock?: number | null }) {
   );
 }
 
-export default function ProductTable() {
-  const [groups, setGroups] = useState<ProductGroup[]>([]);
+const latestUpdate = (items: LandingPriceItem[]) =>
+  items.reduce<string | null>((m, i) => (i.updated_at && (!m || i.updated_at > m) ? i.updated_at : m), null);
+
+/**
+ * Tabel harga beranda. `initialItems` dirender di server agar harga langsung ada di HTML
+ * (terbaca Google tanpa JavaScript); tanpa data awal, harga dimuat dari /api/prices.
+ */
+export default function ProductTable({ initialItems }: { initialItems?: LandingPriceItem[] | null }) {
+  const hasInitial = !!initialItems && initialItems.length > 0;
+  const [groups, setGroups] = useState<ProductGroup[]>(() => (hasInitial ? groupByProduct(initialItems!) : []));
   const [active, setActive] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!hasInitial);
   const [error, setError] = useState<string | null>(null);
-  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<string | null>(() => (hasInitial ? latestUpdate(initialItems!) : null));
 
   useEffect(() => {
+    if (hasInitial) return;
     api<LandingPriceItem[]>("/api/prices")
       .then((data) => {
         setGroups(groupByProduct(data));
-        setUpdatedAt(data.reduce<string | null>((m, i) => (i.updated_at && (!m || i.updated_at > m) ? i.updated_at : m), null));
+        setUpdatedAt(latestUpdate(data));
         setError(null);
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Gagal memuat harga"))
       .finally(() => setLoading(false));
-  }, []);
+  }, [hasInitial]);
 
   const current = useMemo(() => groups.find((g) => g.productName === active) ?? groups[0], [groups, active]);
 
