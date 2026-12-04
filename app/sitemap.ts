@@ -1,25 +1,36 @@
 import type { MetadataRoute } from "next";
 import { getCatalog } from "@/lib/catalog";
-
-const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://logammuliadinar.com";
+import { BASE_URL } from "@/lib/seo";
 
 // Dibuat saat request (bukan saat build) agar selalu mengikuti isi database
 // dan build tidak membutuhkan koneksi DB.
 export const dynamic = "force-dynamic";
 
+const absolute = (src: string) => (src.startsWith("/") ? `${BASE_URL}${src}` : src);
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const urls: MetadataRoute.Sitemap = [
-    { url: BASE_URL, lastModified: new Date(), changeFrequency: "daily", priority: 1 },
-  ];
   try {
-    urls.push({ url: `${BASE_URL}/buyback`, lastModified: new Date(), changeFrequency: "daily", priority: 0.7 });
     const catalog = await getCatalog();
-    // Halaman detail per brand × pecahan
-    for (const e of catalog) {
-      urls.push({ url: `${BASE_URL}${e.href}`, lastModified: new Date(), changeFrequency: "daily", priority: 0.8 });
-    }
+    // lastmod = waktu harga terakhir diubah/dikonfirmasi (bukan "sekarang"), agar dipercaya Google.
+    const latest = catalog.reduce<string | null>((m, e) => (!m || e.updated_at > m ? e.updated_at : m), null);
+    const siteUpdated = latest ? new Date(latest) : undefined;
+    return [
+      { url: BASE_URL, lastModified: siteUpdated, changeFrequency: "daily", priority: 1 },
+      { url: `${BASE_URL}/buyback`, lastModified: siteUpdated, changeFrequency: "daily", priority: 0.9 },
+      // Halaman detail per brand × pecahan
+      ...catalog.map((e) => ({
+        url: `${BASE_URL}${e.href}`,
+        lastModified: new Date(e.updated_at),
+        changeFrequency: "daily" as const,
+        priority: 0.8,
+        ...(e.image_url ? { images: [absolute(e.image_url)] } : {}),
+      })),
+    ];
   } catch (err) {
     console.error("sitemap: gagal memuat katalog", err);
+    return [
+      { url: BASE_URL, changeFrequency: "daily", priority: 1 },
+      { url: `${BASE_URL}/buyback`, changeFrequency: "daily", priority: 0.9 },
+    ];
   }
-  return urls;
 }

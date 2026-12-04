@@ -36,6 +36,8 @@ export interface CatalogEntry {
   image_url: string | null;
   description: string | null;
   variant_image_url: string | null;
+  /** waktu harga terakhir diubah / dikonfirmasi */
+  updated_at: string;
   brandSlug: string;
   variantSlug: string;
   href: string;
@@ -64,7 +66,7 @@ export const getCatalog = cache(async (): Promise<CatalogEntry[]> => {
             pr.harga_beli, pr.harga_buyback, pr.stock,
             COALESCE(pr.image_url, v.image_url) AS image_url,
             COALESCE(pr.description, v.description) AS description,
-            v.image_url AS variant_image_url
+            v.image_url AS variant_image_url, pr.updated_at
        FROM prices pr
        JOIN brands b ON b.id = pr.brand_id
        JOIN product_variants v ON v.id = pr.variant_id
@@ -86,7 +88,13 @@ export const getCatalog = cache(async (): Promise<CatalogEntry[]> => {
   return rows.map((r) => {
     const brandSlug = brandSlugs.get(r.brand_id)!;
     const variantSlug = variantSlugs.get(r.variant_id)!;
-    return { ...r, brandSlug, variantSlug, href: brandProductHref(brandSlug, variantSlug) };
+    return {
+      ...r,
+      updated_at: new Date(r.updated_at).toISOString(),
+      brandSlug,
+      variantSlug,
+      href: brandProductHref(brandSlug, variantSlug),
+    };
   });
 });
 

@@ -34,11 +34,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     title: `${titleOf(e)} ${formatGram(e.weight)} — ${formatRupiah(e.harga_beli)}`,
     description,
     alternates: { canonical: e.href },
+    keywords: [
+      `harga ${e.product_name} ${e.type_name} ${e.brand_name}`.toLowerCase(),
+      `harga ${e.type_name} ${e.brand_name} hari ini`.toLowerCase(),
+      `buyback ${e.type_name} ${e.brand_name}`.toLowerCase(),
+      `jual ${e.product_name} ${e.type_name}`.toLowerCase(),
+      `${e.product_name} ${formatGram(e.weight)}`.toLowerCase(),
+    ],
     openGraph: {
       title: `${titleOf(e)} — ${formatGram(e.weight)}`,
       description,
       url: e.href,
-      ...(e.image_url ? { images: [{ url: e.image_url }] } : {}),
     },
   };
 }
@@ -52,9 +58,12 @@ export default async function BrandProductPage({ params }: Props) {
   const spreadPct = e.harga_beli > 0 ? (spread / e.harga_beli) * 100 : 0;
   const bar = isBarProduct(e.product_name);
 
-  const jsonLd = {
+  const productUrl = `${BASE_URL}${e.href}`;
+  const jsonLd = [{
     "@context": "https://schema.org",
     "@type": "Product",
+    sku: e.price_id,
+    category: e.product_name,
     name,
     brand: { "@type": "Brand", name: e.brand_name },
     description: e.description ?? `${e.product_name} ${e.type_name} dari ${e.brand_name}, ${formatGram(e.weight)}, kadar Au ${e.purity}.`,
@@ -64,10 +73,20 @@ export default async function BrandProductPage({ params }: Props) {
       "@type": "Offer",
       price: e.harga_beli,
       priceCurrency: "IDR",
-      availability: "https://schema.org/InStock",
-      url: `${BASE_URL}${e.href}`,
+      itemCondition: "https://schema.org/NewCondition",
+      availability: e.stock === 0 ? "https://schema.org/OutOfStock" : "https://schema.org/InStock",
+      url: productUrl,
+      seller: { "@type": "Organization", name: "Logam Mulia Dinar" },
     },
-  };
+  }, {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Beranda", item: BASE_URL },
+      { "@type": "ListItem", position: 2, name: `${e.product_name} ${e.type_name}`, item: `${BASE_URL}/#produk` },
+      { "@type": "ListItem", position: 3, name: e.brand_name, item: productUrl },
+    ],
+  }];
 
   const specs: [string, string][] = [
     ["Brand", e.brand_name],

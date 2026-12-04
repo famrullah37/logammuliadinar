@@ -1,60 +1,82 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import Header from "@/components/Header";
 import ProductTable from "@/components/ProductTable";
 import WhySection from "@/components/WhySection";
 import Footer from "@/components/Footer";
-import { SITE } from "@/lib/site";
 import HowToBuy from "@/components/HowToBuy";
 import CtaSection from "@/components/CtaSection";
+import { SITE } from "@/lib/site";
+import { getLandingPrices } from "@/lib/landing";
+import { BASE_URL, brandKeywords, CORE_KEYWORDS, jsonLd, todayWib } from "@/lib/seo";
+import type { LandingPriceItem } from "@/lib/types";
 
-export const metadata: Metadata = {
-  title: "Harga Dinar Emas Terkini — Beli & Buyback Logam Mulia",
-  description:
-    "Cek harga beli dan buyback dinar emas terbaru hari ini dari berbagai brand terpercaya. Beli dinar emas syariah berkualitas tinggi secara online, aman dan mudah.",
-  keywords: [
-    "harga dinar emas hari ini",
-    "beli dinar emas online",
-    "harga buyback dinar emas",
-    "dinar emas 4.25 gram harga",
-    "toko dinar emas online terpercaya",
-    "investasi dinar emas",
-    "dinar emas syariah",
-  ],
-  alternates: { canonical: "/" },
-  openGraph: {
-    title: "Harga Dinar Emas Terkini — Beli & Buyback Logam Mulia",
-    description:
-      "Cek harga beli dan buyback dinar emas terbaru hari ini dari berbagai brand terpercaya.",
-    url: "/",
-  },
-};
+// Harga dirender di server setiap request: selalu terbaru dan langsung terbaca mesin pencari.
+export const dynamic = "force-dynamic";
 
-const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://logammuliadinar.com";
+async function loadPrices(): Promise<LandingPriceItem[] | null> {
+  try {
+    return await getLandingPrices();
+  } catch (err) {
+    console.error("beranda: gagal memuat harga", err);
+    return null; // tabel memuat ulang dari /api/prices di browser
+  }
+}
 
-// Data terstruktur untuk Google (kartu organisasi + kontak).
-const organizationJsonLd = {
-  "@context": "https://schema.org",
-  "@type": "Organization",
-  name: SITE.name,
-  url: BASE_URL,
-  logo: `${BASE_URL}/logolmd.png`,
-  email: SITE.email,
-  contactPoint: {
-    "@type": "ContactPoint",
-    contactType: "customer service",
-    telephone: SITE.whatsappDisplay.replace(/[\s-]/g, ""),
-    availableLanguage: ["Indonesian"],
-  },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const items = (await loadPrices()) ?? [];
+  const brands = [...new Set(items.map((i) => i.brands?.name).filter((b): b is string => !!b))];
+  const title = `Harga Dinar & Emas Batangan Hari Ini, ${todayWib()} — Beli & Buyback`;
+  const description =
+    `Harga dinar emas & emas batangan hari ini${brands.length ? ` (${brands.join(", ")})` : ""}: harga beli dan harga buyback ` +
+    "terbaru, diperbarui setiap hari pukul 10.00 WIB. Beli dinar emas online atau jual kembali (buyback) dengan mudah.";
+  return {
+    title,
+    description,
+    keywords: [...CORE_KEYWORDS, ...brandKeywords(brands)],
+    alternates: { canonical: "/" },
+    openGraph: { title, description, url: "/" },
+    twitter: { title, description },
+  };
+}
 
-export default function Home() {
+export default async function Home() {
+  const items = await loadPrices();
+
+  // Data terstruktur: situs + toko (kontak, jam update harga).
+  const structured = [
+    {
+      "@context": "https://schema.org",
+      "@type": "WebSite",
+      name: SITE.name,
+      url: BASE_URL,
+      inLanguage: "id-ID",
+    },
+    {
+      "@context": "https://schema.org",
+      "@type": "Store",
+      name: SITE.name,
+      url: BASE_URL,
+      logo: `${BASE_URL}/logolmd.png`,
+      image: `${BASE_URL}/logolmd.png`,
+      email: SITE.email,
+      telephone: SITE.whatsappDisplay.replace(/[\s-]/g, ""),
+      description: "Toko dinar emas dan emas batangan: harga beli & buyback hari ini, beli online, jual kembali (buyback).",
+      currenciesAccepted: "IDR",
+      areaServed: "ID",
+      contactPoint: {
+        "@type": "ContactPoint",
+        contactType: "customer service",
+        telephone: SITE.whatsappDisplay.replace(/[\s-]/g, ""),
+        availableLanguage: ["Indonesian"],
+      },
+    },
+  ];
+
   return (
     <div className="min-h-screen flex flex-col">
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationJsonLd).replace(/</g, "\\u003c") }}
-      />
+      <script type="application/ld+json" dangerouslySetInnerHTML={jsonLd(structured)} />
       <Navbar />
       <Header />
 
@@ -65,14 +87,19 @@ export default function Home() {
               <div className="max-w-2xl">
                 <p className="text-sm font-semibold uppercase tracking-[0.2em] text-brand-gold">Harga Hari Ini</p>
                 <h2 className="mt-3 font-display text-3xl sm:text-4xl font-bold text-brand-ink tracking-tight">
-                  Harga dinar &amp; emas batangan
+                  Harga dinar &amp; emas batangan hari ini
                 </h2>
                 <p className="mt-4 text-lg text-gray-600">
-                  Pilih kategori dan brand sesuai keinginan Anda, lalu klik harga untuk melihat detail dan membeli.
+                  Harga beli dan harga buyback dinar emas serta emas batangan per {todayWib()}. Pilih kategori dan brand,
+                  lalu klik harga untuk melihat detail dan membeli. Ingin menjual?{" "}
+                  <Link href="/buyback" className="font-semibold text-brand-deep underline underline-offset-4">
+                    Cek harga buyback dinar hari ini
+                  </Link>
+                  .
                 </p>
               </div>
             </div>
-            <ProductTable />
+            <ProductTable initialItems={items} />
           </div>
         </section>
 

@@ -1,14 +1,15 @@
 import type { MetadataRoute } from "next";
-
-const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://logammuliadinar.com";
+import { BASE_URL } from "@/lib/seo";
 
 export default function robots(): MetadataRoute.Robots {
   return {
     rules: {
       userAgent: "*",
       allow: "/",
-      disallow: ["/admin", "/login", "/checkout", "/pesanan", "/nota", "/api/"],
+      // Halaman pribadi / admin. Harga di beranda dirender di server, jadi /api/ tidak perlu dirayapi.
+      disallow: ["/admin", "/dashboard", "/login", "/checkout", "/pesanan", "/nota", "/api/"],
     },
     sitemap: `${BASE_URL}/sitemap.xml`,
+    host: BASE_URL,
   };
 }
