@@ -30,6 +30,8 @@ export async function POST(req: NextRequest) {
     }
     delete order.buyer_phone;
     delete order.buyer_email;
+    delete order.created_by;
+    delete order.status_by;
     // Token nota hanya dikirim bila nota sudah terbit (pemilik sudah terverifikasi via telepon).
     if (!order.invoice_number) delete order.receipt_token;
     return NextResponse.json(order);

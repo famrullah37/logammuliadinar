@@ -34,7 +34,7 @@ export const RESOURCES: Record<string, Resource> = {
     fields: [
       { name: "brand_id", kind: "uuid" },
       { name: "variant_id", kind: "uuid" },
-      { name: "harga_beli", kind: "number", min: 0 },
+      { name: "harga_beli", kind: "number", min: 0, exclusiveMin: true },
       { name: "harga_buyback", kind: "number", min: 0 },
       { name: "image_url", kind: "image" },
       { name: "description", kind: "text", optional: true, maxLength: 5000 },

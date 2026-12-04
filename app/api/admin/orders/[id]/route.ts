@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireStaff } from "@/lib/auth";
+import { getSessionUser, requireStaff } from "@/lib/auth";
 import { BusinessError, PG, pgErrorCode } from "@/lib/db";
 import { UUID_RE } from "@/lib/queries";
 import { setOrderStatus, TX_STATUSES, type TxStatus } from "@/lib/receipts";
@@ -17,7 +17,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   }
 
   try {
-    const row = await setOrderStatus(id, status as TxStatus);
+    const me = await getSessionUser();
+    const row = await setOrderStatus(id, status as TxStatus, me && { id: me.id, role: me.role });
     if (!row) return NextResponse.json({ error: "Tidak ditemukan" }, { status: 404 });
     return NextResponse.json(row);
   } catch (err) {

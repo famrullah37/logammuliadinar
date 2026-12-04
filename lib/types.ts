@@ -77,6 +77,9 @@ export interface Order {
   buyer_phone: string | null;
   buyer_email?: string | null;
   channel?: Channel;
+  /** jejak audit (daftar admin) */
+  created_by_name?: string | null;
+  status_by_name?: string | null;
   delivery_method: DeliveryMethod;
   delivery_address?: string | null;
   delivery_city?: string | null;
@@ -130,6 +133,8 @@ export interface BuybackRequest {
   seller_phone: string | null;
   seller_email?: string | null;
   channel?: Channel;
+  created_by_name?: string | null;
+  status_by_name?: string | null;
   payout_method?: "cash" | "transfer" | null;
   seller_bank?: string | null;
   seller_account_number?: string | null;

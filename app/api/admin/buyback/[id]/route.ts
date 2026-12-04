@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireStaff } from "@/lib/auth";
+import { getSessionUser, requireStaff } from "@/lib/auth";
 import { BusinessError } from "@/lib/db";
 import { UUID_RE } from "@/lib/queries";
 import { setBuybackStatus, TX_STATUSES, type TxStatus } from "@/lib/receipts";
@@ -23,7 +23,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return NextResponse.json({ error: "Status tidak valid" }, { status: 400 });
   }
   try {
-    const row = await setBuybackStatus(id, status as TxStatus, finalAmount);
+    const me = await getSessionUser();
+    const row = await setBuybackStatus(id, status as TxStatus, finalAmount, me && { id: me.id, role: me.role });
     if (!row) return NextResponse.json({ error: "Tidak ditemukan" }, { status: 404 });
     return NextResponse.json(row);
   } catch (err) {

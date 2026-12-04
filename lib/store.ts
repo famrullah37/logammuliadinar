@@ -2,7 +2,7 @@ import "server-only";
 import { randomInt } from "node:crypto";
 import { BusinessError, PG, pgErrorCode, withTransaction, type Tx } from "./db";
 import { changeStock, lockPriceRow } from "./ledger";
-import { applyBuybackStatus, applyOrderStatus, type StatusResult } from "./receipts";
+import { applyBuybackStatus, applyOrderStatus, type Actor, type StatusResult } from "./receipts";
 
 /**
  * Transaksi langsung di toko (offline) yang diinput admin. Langsung berstatus selesai dalam
@@ -11,6 +11,8 @@ import { applyBuybackStatus, applyOrderStatus, type StatusResult } from "./recei
  */
 
 export interface StoreCustomer {
+  /** Pengguna panel yang memproses transaksi (jejak audit). */
+  actor: Actor;
   name: string;
   phone: string | null;
   email: string | null;
@@ -82,14 +84,14 @@ export function createStoreSale(input: StoreSaleInput): Promise<StoreResult> {
       "TK",
       `INSERT INTO orders (
          order_number, variant_id, brand_id, quantity, harga_beli, total_harga,
-         buyer_name, buyer_phone, buyer_email, delivery_method, payment_method, notes, channel
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'pickup',$10,$11,'store')
+         buyer_name, buyer_phone, buyer_email, delivery_method, payment_method, notes, channel, created_by
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'pickup',$10,$11,'store',$12)
        RETURNING id, order_number`,
       [variant_id, brand_id, input.quantity, unitPrice, total,
-        input.name, input.phone, input.email, input.paymentMethod, input.notes],
+        input.name, input.phone, input.email, input.paymentMethod, input.notes, input.actor.id],
     );
     await changeStock(tx, row, -input.quantity, "order", order.order_number);
-    const done = await applyOrderStatus(tx, order.id, "completed");
+    const done = await applyOrderStatus(tx, order.id, "completed", input.actor);
     return { ...done!, number: order.order_number, total };
   });
 }
@@ -106,14 +108,14 @@ export function createStoreBuyback(input: StoreBuybackInput): Promise<StoreResul
       `INSERT INTO buyback_requests (
          request_number, variant_id, brand_id, quantity, harga_buyback, total_estimasi,
          seller_name, seller_phone, seller_email, has_certificate, has_packaging, handover_method, notes,
-         channel, payout_method, seller_bank, seller_account_number, seller_account_holder
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'store',$12,'store',$13,$14,$15,$16)
+         channel, payout_method, seller_bank, seller_account_number, seller_account_holder, created_by
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'store',$12,'store',$13,$14,$15,$16,$17)
        RETURNING id, request_number`,
       [variant_id, brand_id, input.quantity, unitPrice, total,
         input.name, input.phone, input.email, input.hasCertificate, input.hasPackaging, input.notes,
-        input.payoutMethod, input.bank?.bank ?? null, input.bank?.number ?? null, input.bank?.holder ?? null],
+        input.payoutMethod, input.bank?.bank ?? null, input.bank?.number ?? null, input.bank?.holder ?? null, input.actor.id],
     );
-    const done = await applyBuybackStatus(tx, req.id, "completed", total);
+    const done = await applyBuybackStatus(tx, req.id, "completed", total, input.actor);
     return { ...done!, number: req.request_number, total };
   });
 }

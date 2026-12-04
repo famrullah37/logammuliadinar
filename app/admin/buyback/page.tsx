@@ -7,6 +7,7 @@ import toast from "react-hot-toast";
 import { api, ApiError } from "@/lib/api";
 import type { BuybackRequest, OrderStatus } from "@/lib/types";
 import { formatAccount } from "@/lib/labels";
+import { useMe } from "@/components/admin/useMe";
 
 const formatRupiah = (v: number) => `Rp ${v.toLocaleString("id-ID")}`;
 
@@ -26,6 +27,7 @@ const STATUS_OPTIONS: { value: OrderStatus; label: string; color: string }[] = [
 
 export default function AdminBuybackPage() {
   const router = useRouter();
+  const isAdmin = useMe()?.role === "admin";
   const [items, setItems] = useState<BuybackRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState<OrderStatus | "all">("all");
@@ -57,7 +59,8 @@ export default function AdminBuybackPage() {
     if (status === "completed" && item) {
       // Nilai final setelah barang dicek (bawaan: estimasi). Dipakai di kas & nota.
       const input = window.prompt(
-        `Nilai final buyback ${item.request_number} (Rp). Estimasi: ${item.total_estimasi.toLocaleString("id-ID")}`,
+        `Nilai final buyback ${item.request_number} (Rp). Estimasi: ${item.total_estimasi.toLocaleString("id-ID")}` +
+          (isAdmin ? "" : " (kasir: maksimal sebesar estimasi)"),
         String(item.total_final ?? item.total_estimasi),
       );
       if (input === null) return;
@@ -138,6 +141,13 @@ export default function AdminBuybackPage() {
                         {pv?.products?.name} {pv?.type_name} ({pv?.weight} gram)
                       </p>
                       <p className="text-sm text-gray-500">{x.brands?.name} · {x.quantity} pcs</p>
+                      {(x.created_by_name || x.status_by_name) && (
+                        <p className="text-[11px] text-gray-400">
+                          {x.created_by_name && <>Dibuat oleh {x.created_by_name}</>}
+                          {x.created_by_name && x.status_by_name && " · "}
+                          {x.status_by_name && <>Status terakhir oleh {x.status_by_name}</>}
+                        </p>
+                      )}
                     </div>
                     <span className={`text-xs font-semibold px-3 py-1.5 rounded-full ${st?.color ?? "bg-gray-100 text-gray-700"}`}>
                       {st?.label ?? x.status}
@@ -184,13 +194,19 @@ export default function AdminBuybackPage() {
                   )}
 
                   <div className="flex flex-wrap items-center gap-2 border-t border-[#f2ece0] pt-4">
-                    <span className="text-xs font-semibold text-gray-500 mr-1">Ubah status:</span>
-                    {STATUS_OPTIONS.filter((s) => s.value !== x.status).map((s) => (
-                      <button key={s.value} disabled={updatingId === x.id} onClick={() => updateStatus(x.id, s.value)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition disabled:opacity-50 ${s.color} hover:opacity-80`}>
-                        {s.label}
-                      </button>
-                    ))}
+                    {!isAdmin && x.status === "completed" ? (
+                      <span className="text-xs text-gray-500">Transaksi selesai — perubahan hanya oleh admin.</span>
+                    ) : (
+                      <>
+                        <span className="text-xs font-semibold text-gray-500 mr-1">Ubah status:</span>
+                        {STATUS_OPTIONS.filter((s) => s.value !== x.status).map((s) => (
+                          <button key={s.value} disabled={updatingId === x.id} onClick={() => updateStatus(x.id, s.value)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition disabled:opacity-50 ${s.color} hover:opacity-80`}>
+                            {s.label}
+                          </button>
+                        ))}
+                      </>
+                    )}
                     <div className="ml-auto flex flex-wrap gap-2">
                       {x.receipt_number && x.receipt_token && (
                         <>

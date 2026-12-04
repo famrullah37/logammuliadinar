@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { requireStaff } from "@/lib/auth";
+import { actorColumns } from "@/lib/queries";
 
 const STATUSES = ["pending", "confirmed", "completed", "cancelled"];
 
 const SELECT = `
-  SELECT r.*,
+  SELECT r.*, ${actorColumns("r")},
          json_build_object('type_name', v.type_name, 'weight', v.weight,
                            'products', json_build_object('name', p.name)) AS product_variants,
          json_build_object('name', b.name) AS brands
