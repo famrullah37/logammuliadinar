@@ -29,4 +29,9 @@ export const ORDER_SELECT = `
     JOIN brands b ON b.id = o.brand_id
 `;
 
+/** Kolom jejak audit untuk daftar admin: nama pembuat (transaksi toko) & pengubah status terakhir. */
+export const actorColumns = (alias: string) => `
+  (SELECT COALESCE(u.name, split_part(u.email, '@', 1)) FROM admin_users u WHERE u.id = ${alias}.created_by) AS created_by_name,
+  (SELECT COALESCE(u.name, split_part(u.email, '@', 1)) FROM admin_users u WHERE u.id = ${alias}.status_by) AS status_by_name`;
+
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

@@ -31,7 +31,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       add("active", body.active);
     }
     if (body.name !== undefined) add("name", parseName(body.name));
-    if (body.password !== undefined) add("password_hash", await hashPassword(parsePassword(body.password)));
+    if (body.password !== undefined) {
+      if (id === me?.id) throw new BusinessError("Ganti password akun sendiri lewat form Ganti password", 400);
+      add("password_hash", await hashPassword(parsePassword(body.password)));
+    }
     if (!sets.length) throw new BusinessError("Tidak ada perubahan", 400);
 
     const row = await withTransaction(async (tx) => {

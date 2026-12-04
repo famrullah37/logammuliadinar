@@ -7,6 +7,7 @@ import { api, ApiError } from "@/lib/api";
 import type { Order, OrderStatus } from "@/lib/types";
 import toast from "react-hot-toast";
 import { paymentLabel } from "@/lib/labels";
+import { useMe } from "@/components/admin/useMe";
 
 const formatRupiah = (v: number) => `Rp ${v.toLocaleString("id-ID")}`;
 
@@ -39,6 +40,7 @@ const STATUS_OPTIONS: { value: OrderStatus; label: string; color: string }[] = [
 
 export default function AdminOrdersPage() {
   const router = useRouter();
+  const isAdmin = useMe()?.role === "admin";
   const [authLoading, setAuthLoading] = useState(true);
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
@@ -181,6 +183,13 @@ export default function AdminOrdersPage() {
                         {pv?.products?.name} — {pv?.type_name} ({pv?.weight} gram)
                       </p>
                       <p className="text-sm text-gray-500">{order.brands?.name} · {order.quantity} pcs</p>
+                      {(order.created_by_name || order.status_by_name) && (
+                        <p className="text-[11px] text-gray-400">
+                          {order.created_by_name && <>Dibuat oleh {order.created_by_name}</>}
+                          {order.created_by_name && order.status_by_name && " · "}
+                          {order.status_by_name && <>Status terakhir oleh {order.status_by_name}</>}
+                        </p>
+                      )}
                     </div>
                     <span className={`text-xs font-semibold px-3 py-1.5 rounded-full ${getStatusStyle(order.status)}`}>
                       {getStatusLabel(order.status)}
@@ -231,15 +240,21 @@ export default function AdminOrdersPage() {
 
                   {/* Update status */}
                   <div className="flex flex-wrap items-center gap-2 border-t border-[#f2ece0] pt-4">
-                    <span className="text-xs font-semibold text-gray-500 mr-1">Ubah status:</span>
-                    {STATUS_OPTIONS.filter((s) => s.value !== order.status).map((s) => (
-                      <button key={s.value}
-                        disabled={updatingId === order.id}
-                        onClick={() => updateStatus(order.id, s.value)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition disabled:opacity-50 ${s.color} hover:opacity-80`}>
-                        {s.label}
-                      </button>
-                    ))}
+                    {!isAdmin && order.status === "completed" ? (
+                      <span className="text-xs text-gray-500">Transaksi selesai — perubahan hanya oleh admin.</span>
+                    ) : (
+                      <>
+                        <span className="text-xs font-semibold text-gray-500 mr-1">Ubah status:</span>
+                        {STATUS_OPTIONS.filter((s) => s.value !== order.status).map((s) => (
+                          <button key={s.value}
+                            disabled={updatingId === order.id}
+                            onClick={() => updateStatus(order.id, s.value)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition disabled:opacity-50 ${s.color} hover:opacity-80`}>
+                            {s.label}
+                          </button>
+                        ))}
+                      </>
+                    )}
                     <div className="ml-auto flex flex-wrap gap-2">
                       {order.delivery_method === "delivery" && (order.status === "pending" || order.status === "confirmed") && (
                         <button

@@ -40,18 +40,27 @@ export interface StatusResult {
 
 const isActive = (s: TxStatus) => s !== "cancelled";
 
+/** Pengguna panel yang melakukan perubahan (untuk jejak audit & aturan role). */
+export interface Actor {
+  id: string;
+  role: string;
+}
+
+const REVERSE_ADMIN_ONLY =
+  "Transaksi yang sudah selesai hanya bisa dibatalkan atau diubah oleh admin (kas, stok, dan nota ikut terkoreksi).";
+
 /**
  * Ubah status pesanan + efek sampingnya dalam satu transaksi:
  * - batal  → stok dikembalikan; aktif lagi dari batal → stok dipotong lagi
  * - masuk 'completed'  → nota terbit + kas masuk (total transfer termasuk kode unik)
  * - keluar 'completed' → kas keluar sebagai koreksi
  */
-export function setOrderStatus(id: string, status: TxStatus): Promise<StatusResult | null> {
-  return withTransaction((tx) => applyOrderStatus(tx, id, status));
+export function setOrderStatus(id: string, status: TxStatus, actor: Actor | null = null): Promise<StatusResult | null> {
+  return withTransaction((tx) => applyOrderStatus(tx, id, status, actor));
 }
 
 /** Versi setOrderStatus di dalam transaksi yang sudah berjalan (dipakai juga oleh transaksi toko). */
-export async function applyOrderStatus(tx: Tx, id: string, status: TxStatus): Promise<StatusResult | null> {
+export async function applyOrderStatus(tx: Tx, id: string, status: TxStatus, actor: Actor | null = null): Promise<StatusResult | null> {
   const old = await tx.queryOne<{
     status: TxStatus; order_number: string; variant_id: string; brand_id: string;
     quantity: number; total_bayar: number; total_harga: number; delivery_method: string; ongkir: number | null;
@@ -62,6 +71,7 @@ export async function applyOrderStatus(tx: Tx, id: string, status: TxStatus): Pr
   if (!old) return null;
 
   if (old.status !== status) {
+    if (old.status === "completed" && actor && actor.role !== "admin") throw new BusinessError(REVERSE_ADMIN_ONLY, 403);
     if (status === "completed" && old.delivery_method === "delivery" && old.ongkir === null) {
       throw new BusinessError("Isi ongkos kirim terlebih dahulu sebelum menyelesaikan pesanan (isi 0 bila gratis ongkir).");
     }
@@ -80,6 +90,7 @@ export async function applyOrderStatus(tx: Tx, id: string, status: TxStatus): Pr
     if (status === "completed" || old.status === "completed") {
       await syncZakatReserve(tx, { id, order_number: old.order_number, total_harga: old.total_harga }, status === "completed");
     }
+    if (actor) await tx.query("UPDATE orders SET status_by = $1 WHERE id = $2", [actor.id, id]);
   }
   return tx.queryOne<StatusResult>(completionUpdate("orders"), [status, id, newToken()]);
 }
@@ -89,13 +100,15 @@ export async function applyOrderStatus(tx: Tx, id: string, status: TxStatus): Pr
  * - masuk 'completed'  → nilai final disimpan, stok bertambah, kas keluar, nota terbit
  * - keluar 'completed' → stok dikurangi kembali, kas masuk sebagai koreksi
  */
-export function setBuybackStatus(id: string, status: TxStatus, totalFinal?: number): Promise<StatusResult | null> {
-  return withTransaction((tx) => applyBuybackStatus(tx, id, status, totalFinal));
+export function setBuybackStatus(
+  id: string, status: TxStatus, totalFinal?: number, actor: Actor | null = null,
+): Promise<StatusResult | null> {
+  return withTransaction((tx) => applyBuybackStatus(tx, id, status, totalFinal, actor));
 }
 
 /** Versi setBuybackStatus di dalam transaksi yang sudah berjalan (dipakai juga oleh transaksi toko). */
 export async function applyBuybackStatus(
-  tx: Tx, id: string, status: TxStatus, totalFinal?: number,
+  tx: Tx, id: string, status: TxStatus, totalFinal?: number, actor: Actor | null = null,
 ): Promise<StatusResult | null> {
   const old = await tx.queryOne<{
     status: TxStatus; request_number: string; variant_id: string; brand_id: string;
@@ -107,8 +120,14 @@ export async function applyBuybackStatus(
   if (!old) return null;
 
   if (old.status !== status) {
+    const isAdmin = !actor || actor.role === "admin";
+    if (old.status === "completed" && !isAdmin) throw new BusinessError(REVERSE_ADMIN_ONLY, 403);
     if (status === "completed") {
       const final = totalFinal ?? old.total_final ?? old.total_estimasi;
+      // Kasir hanya boleh menurunkan nilai (hasil pengecekan barang), tidak menaikkan di atas estimasi.
+      if (!isAdmin && final > old.total_estimasi) {
+        throw new BusinessError("Kasir tidak bisa menetapkan nilai final di atas estimasi. Minta admin bila perlu.", 403);
+      }
       await tx.query("UPDATE buyback_requests SET total_final = $1 WHERE id = $2", [final, id]);
       const row = await lockPriceRow(tx, old.variant_id, old.brand_id);
       await changeStock(tx, row, old.quantity, "buyback", old.request_number, null, final / old.quantity);
@@ -119,6 +138,7 @@ export async function applyBuybackStatus(
       await changeStock(tx, row, -old.quantity, "buyback_cancel", old.request_number);
       await addAutoCash(tx, "in", final, "koreksi", `Koreksi buyback ${old.request_number} (${status})`, old.request_number);
     }
+    if (actor) await tx.query("UPDATE buyback_requests SET status_by = $1 WHERE id = $2", [actor.id, id]);
   }
   return tx.queryOne<StatusResult>(completionUpdate("buyback_requests"), [status, id, newToken()]);
 }

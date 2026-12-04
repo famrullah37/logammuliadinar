@@ -289,3 +289,9 @@ ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS role text NOT NULL DEFAULT 'adm
   CHECK (role IN ('admin', 'kasir'));
 ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS active boolean NOT NULL DEFAULT true;
 ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS name text;
+
+-- Jejak audit: pembuat transaksi toko & pengubah status terakhir.
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS created_by uuid REFERENCES admin_users(id) ON DELETE SET NULL;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS status_by uuid REFERENCES admin_users(id) ON DELETE SET NULL;
+ALTER TABLE buyback_requests ADD COLUMN IF NOT EXISTS created_by uuid REFERENCES admin_users(id) ON DELETE SET NULL;
+ALTER TABLE buyback_requests ADD COLUMN IF NOT EXISTS status_by uuid REFERENCES admin_users(id) ON DELETE SET NULL;

@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { requireStaff } from "@/lib/auth";
-import { ORDER_SELECT } from "@/lib/queries";
+import { actorColumns, ORDER_SELECT } from "@/lib/queries";
+
+const SELECT = ORDER_SELECT.replace("SELECT o.*,", `SELECT o.*, ${actorColumns("o")},`);
 
 const STATUSES = ["pending", "confirmed", "completed", "cancelled"];
 
@@ -14,8 +16,8 @@ export async function GET(req: NextRequest) {
   try {
     const rows =
       status && STATUSES.includes(status)
-        ? await query(`${ORDER_SELECT} WHERE o.status = $1 ORDER BY o.created_at DESC`, [status])
-        : await query(`${ORDER_SELECT} ORDER BY o.created_at DESC`);
+        ? await query(`${SELECT} WHERE o.status = $1 ORDER BY o.created_at DESC`, [status])
+        : await query(`${SELECT} ORDER BY o.created_at DESC`);
     return NextResponse.json(rows);
   } catch (err) {
     console.error("GET /api/admin/orders", err);

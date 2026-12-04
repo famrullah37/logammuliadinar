@@ -39,7 +39,9 @@ export async function POST(req: NextRequest) {
   const quantity = Number(body.quantity);
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000) return bad("Jumlah harus bilangan bulat 1–1000");
   // Kasir selalu memakai harga hari ini (ditetapkan server); harga khusus hanya untuk admin.
-  const isAdmin = (await getSessionUser())?.role === "admin";
+  const me = await getSessionUser();
+  if (!me) return NextResponse.json({ error: "Tidak terautentikasi" }, { status: 401 });
+  const isAdmin = me.role === "admin";
   let unitPrice: number | undefined;
   if (isAdmin && body.unit_price !== undefined && body.unit_price !== null && body.unit_price !== "") {
     unitPrice = Number(body.unit_price);
@@ -73,7 +75,7 @@ export async function POST(req: NextRequest) {
   ]);
   if (lengthError) return bad(lengthError);
 
-  const customer = { name, phone: phone ? normalizePhone(phone) : null, email: email || null, notes: notes || null };
+  const customer = { actor: { id: me.id, role: me.role }, name, phone: phone ? normalizePhone(phone) : null, email: email || null, notes: notes || null };
   try {
     const result =
       kind === "sale"
