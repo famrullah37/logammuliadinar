@@ -9,6 +9,9 @@ import HowToBuy from "@/components/HowToBuy";
 import CtaSection from "@/components/CtaSection";
 import { SITE } from "@/lib/site";
 import { getLandingPrices } from "@/lib/landing";
+import { brandHref, categoryHref, getCatalog, type CatalogEntry } from "@/lib/catalog";
+import { itemLabel } from "@/lib/product-names";
+import Faq, { faqJsonLd, type FaqItem } from "@/components/seo/Faq";
 import { BASE_URL, brandKeywords, CORE_KEYWORDS, jsonLd, todayWib } from "@/lib/seo";
 import type { LandingPriceItem } from "@/lib/types";
 
@@ -41,11 +44,39 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
+async function loadCatalog(): Promise<CatalogEntry[]> {
+  try {
+    return await getCatalog();
+  } catch {
+    return [];
+  }
+}
+
+const rupiah = (v: number) => `Rp ${Math.round(v).toLocaleString("id-ID")}`;
+
 export default async function Home() {
-  const items = await loadPrices();
+  const [items, catalog] = await Promise.all([loadPrices(), loadCatalog()]);
+  const categories = [...new Set(catalog.map((e) => e.product_name))].sort((a, b) => a.localeCompare(b, "id-ID"));
+  const brands = [...new Map(catalog.map((e) => [e.brandSlug, e])).values()];
+  const cheapestOf = (p: string) => catalog.filter((e) => e.product_name === p).sort((a, b) => a.harga_beli - b.harga_beli)[0];
+
+  const faqs: FaqItem[] = [
+    ...categories.map((p): FaqItem => {
+      const c = cheapestOf(p);
+      return [
+        `Berapa harga ${p.toLowerCase()} hari ini?`,
+        `Per ${todayWib()}, harga ${p.toLowerCase()} mulai ${rupiah(c.harga_beli)} (${itemLabel(c.product_name, c.type_name)} ${c.brand_name}). Lihat tabel harga di atas atau halaman harga ${p.toLowerCase()} untuk daftar lengkap.`,
+      ];
+    }),
+    ["Kapan harga diperbarui?", "Harga beli dan buyback diperbarui setiap hari pukul 10.00 WIB. Bila tidak ada perubahan, harga sebelumnya tetap berlaku."],
+    ["Bagaimana cara membeli?", "Pilih produk dan brand di tabel harga, isi data pemesanan, lalu bayar dengan transfer bank atau COD. Anda juga bisa membeli langsung di toko."],
+    ["Bisakah menjual kembali (buyback)?", "Bisa. Cek harga buyback hari ini di halaman Buyback, ajukan secara online, lalu barang dicek dan dana dibayarkan tunai atau transfer dengan nota resmi."],
+    ["1 dinar berapa gram?", "1 dinar = 4,25 gram emas. Pecahannya: 1/2 dinar 2,125 gram, 1/4 dinar 1,0625 gram, 1/8 dinar 0,53125 gram."],
+  ];
 
   // Data terstruktur: situs + toko (kontak, jam update harga).
   const structured = [
+    faqJsonLd(faqs),
     {
       "@context": "https://schema.org",
       "@type": "WebSite",
@@ -100,11 +131,36 @@ export default async function Home() {
               </div>
             </div>
             <ProductTable initialItems={items} />
+            {(categories.length > 0 || brands.length > 0) && (
+              <nav aria-label="Harga per kategori dan brand" className="mt-8 flex flex-wrap gap-2">
+                {categories.map((p) => (
+                  <Link key={p} href={categoryHref(p)}
+                    className="rounded-full border border-brand-olive/30 bg-white px-4 py-2 text-sm font-semibold text-brand-deep hover:border-brand-gold/50">
+                    Harga {p.toLowerCase()} hari ini
+                  </Link>
+                ))}
+                {brands.map((b) => (
+                  <Link key={b.brandSlug} href={brandHref(b.brandSlug)}
+                    className="rounded-full border border-brand-olive/30 bg-white px-4 py-2 text-sm font-semibold text-brand-deep hover:border-brand-gold/50">
+                    Harga {b.brand_name}
+                  </Link>
+                ))}
+                <Link href="/buyback"
+                  className="rounded-full border border-brand-olive/30 bg-white px-4 py-2 text-sm font-semibold text-brand-deep hover:border-brand-gold/50">
+                  Harga buyback hari ini
+                </Link>
+              </nav>
+            )}
           </div>
         </section>
 
         <HowToBuy />
         <WhySection />
+        <div className="bg-brand-cream pb-20">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 [&>section]:mt-0 [&>section]:pt-16">
+            <Faq id="faq-beranda" title="Tanya jawab harga dinar & emas batangan" items={faqs} />
+          </div>
+        </div>
         <CtaSection />
       </main>
 

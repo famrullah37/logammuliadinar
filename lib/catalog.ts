@@ -18,6 +18,11 @@ export function slugify(text: string): string {
 /** Link halaman detail satu produk dari satu brand. */
 export const brandProductHref = (brandSlug: string, variantSlug: string) => `/produk/${brandSlug}/${variantSlug}`;
 
+/** Halaman kategori harga, mis. "Dinar" → /harga/dinar, "Emas Batangan" → /harga/emas-batangan. */
+export const categoryHref = (productName: string) => `/harga/${slugify(productName)}`;
+/** Halaman semua produk satu brand, mis. /brand/antam. */
+export const brandHref = (brandSlug: string) => `/brand/${brandSlug}`;
+
 // ── Indeks katalog: semua kombinasi brand × varian yang punya harga ──
 export interface CatalogEntry {
   price_id: string;
