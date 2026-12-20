@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { getCatalog } from "@/lib/catalog";
+import { brandHref, categoryHref, getCatalog } from "@/lib/catalog";
 import { BASE_URL } from "@/lib/seo";
 import { ARTICLES } from "@/lib/articles";
 
@@ -30,6 +30,19 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       { url: BASE_URL, lastModified: siteUpdated, changeFrequency: "daily", priority: 1 },
       { url: `${BASE_URL}/buyback`, lastModified: siteUpdated, changeFrequency: "daily", priority: 0.9 },
       ...articleUrls(),
+      // Halaman kategori (mis. /harga/dinar) & brand (mis. /brand/antam)
+      ...[...new Set(catalog.map((e) => e.product_name))].map((p) => ({
+        url: `${BASE_URL}${categoryHref(p)}`,
+        lastModified: siteUpdated,
+        changeFrequency: "daily" as const,
+        priority: 0.9,
+      })),
+      ...[...new Map(catalog.map((e) => [e.brandSlug, e])).keys()].map((slug) => ({
+        url: `${BASE_URL}${brandHref(slug)}`,
+        lastModified: siteUpdated,
+        changeFrequency: "daily" as const,
+        priority: 0.8,
+      })),
       // Halaman detail per brand × pecahan
       ...catalog.map((e) => ({
         url: `${BASE_URL}${e.href}`,

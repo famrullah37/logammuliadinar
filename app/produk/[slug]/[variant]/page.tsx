@@ -7,7 +7,9 @@ import Footer from "@/components/Footer";
 import ProductImage from "@/components/product/ProductImage";
 import { isBarProduct } from "@/lib/product-shape";
 import PurchasePanel from "@/components/product/PurchasePanel";
-import { getBrandProductPageData, type CatalogEntry } from "@/lib/catalog";
+import { brandHref, categoryHref, getBrandProductPageData, type CatalogEntry } from "@/lib/catalog";
+import { itemLabel, mentionsGram } from "@/lib/product-names";
+import { currentCycleStart } from "@/lib/price-schedule";
 import { whatsappLink } from "@/lib/site";
 
 // /produk/[slug]/[variant] → slug = brand (mis. "antam"), variant = pecahan (mis. "dinar-emas-1-4-dinar").
@@ -16,7 +18,10 @@ type Props = { params: Promise<{ slug: string; variant: string }> };
 const BASE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://logammuliadinar.com";
 const formatRupiah = (v: number) => `Rp ${v.toLocaleString("id-ID")}`;
 const formatGram = (w: number) => `${w.toLocaleString("id-ID", { maximumFractionDigits: 4 })} gram`;
-const titleOf = (e: CatalogEntry) => `${e.brand_name} ${e.product_name} ${e.type_name}`;
+const labelOf = (e: CatalogEntry) => itemLabel(e.product_name, e.type_name);
+const titleOf = (e: CatalogEntry) => `${labelOf(e)} ${e.brand_name}`;
+/** Nama + berat bila label belum menyebut gram, mis. "1/4 Dinar DinarKR (1,0625 gram)". */
+const titleWithWeight = (e: CatalogEntry) => (mentionsGram(labelOf(e)) ? titleOf(e) : `${titleOf(e)} (${formatGram(e.weight)})`);
 
 async function load(params: Props["params"]) {
   const { slug, variant } = await params;
@@ -28,21 +33,22 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!data) return { title: "Produk tidak ditemukan", robots: { index: false } };
   const { entry: e } = data;
   const description =
-    e.description?.slice(0, 155) ??
-    `Beli ${titleOf(e)} ${formatGram(e.weight)} Au ${e.purity} seharga ${formatRupiah(e.harga_beli)}. Buyback ${formatRupiah(e.harga_buyback)}.`;
+    `Harga ${titleWithWeight(e)} hari ini ${formatRupiah(e.harga_beli)}, buyback ${formatRupiah(e.harga_buyback)}. ` +
+    (e.description ? e.description.slice(0, 90) : `Kadar Au ${e.purity}. Beli online atau di toko, harga update setiap hari 10.00 WIB.`);
   return {
-    title: `${titleOf(e)} ${formatGram(e.weight)} — ${formatRupiah(e.harga_beli)}`,
+    title: `Harga ${titleWithWeight(e)} Hari Ini — ${formatRupiah(e.harga_beli)}`,
     description,
     alternates: { canonical: e.href },
     keywords: [
-      `harga ${e.product_name} ${e.type_name} ${e.brand_name}`.toLowerCase(),
-      `harga ${e.type_name} ${e.brand_name} hari ini`.toLowerCase(),
-      `buyback ${e.type_name} ${e.brand_name}`.toLowerCase(),
-      `jual ${e.product_name} ${e.type_name}`.toLowerCase(),
+      `harga ${titleOf(e)}`.toLowerCase(),
+      `harga ${titleOf(e)} hari ini`.toLowerCase(),
+      `harga ${labelOf(e)} hari ini`.toLowerCase(),
+      `buyback ${titleOf(e)}`.toLowerCase(),
+      `jual ${labelOf(e)}`.toLowerCase(),
       `${e.product_name} ${formatGram(e.weight)}`.toLowerCase(),
     ],
     openGraph: {
-      title: `${titleOf(e)} — ${formatGram(e.weight)}`,
+      title: `Harga ${titleWithWeight(e)} Hari Ini`,
       description,
       url: e.href,
     },
@@ -77,14 +83,17 @@ export default async function BrandProductPage({ params }: Props) {
       availability: e.stock === 0 ? "https://schema.org/OutOfStock" : "https://schema.org/InStock",
       url: productUrl,
       seller: { "@type": "Organization", name: "Logam Mulia Dinar" },
+      // Harga berlaku sampai jadwal update berikutnya (10.00 WIB besok).
+      priceValidUntil: new Date(currentCycleStart().getTime() + 86_400_000).toISOString().slice(0, 10),
     },
   }, {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
     itemListElement: [
       { "@type": "ListItem", position: 1, name: "Beranda", item: BASE_URL },
-      { "@type": "ListItem", position: 2, name: `${e.product_name} ${e.type_name}`, item: `${BASE_URL}/#produk` },
-      { "@type": "ListItem", position: 3, name: e.brand_name, item: productUrl },
+      { "@type": "ListItem", position: 2, name: `Harga ${e.product_name}`, item: `${BASE_URL}${categoryHref(e.product_name)}` },
+      { "@type": "ListItem", position: 3, name: e.brand_name, item: `${BASE_URL}${brandHref(e.brandSlug)}` },
+      { "@type": "ListItem", position: 4, name: labelOf(e), item: productUrl },
     ],
   }];
 
@@ -109,11 +118,11 @@ export default async function BrandProductPage({ params }: Props) {
           <nav aria-label="Breadcrumb" className="mb-8 flex flex-wrap items-center gap-1.5 text-sm text-gray-500">
             <Link href="/" className="hover:text-brand-deep">Beranda</Link>
             <ChevronRight size={14} />
-            <Link href="/#produk" className="hover:text-brand-deep">Harga</Link>
+            <Link href={categoryHref(e.product_name)} className="hover:text-brand-deep">Harga {e.product_name}</Link>
             <ChevronRight size={14} />
-            <span>{e.product_name} {e.type_name}</span>
+            <Link href={brandHref(e.brandSlug)} className="hover:text-brand-deep">{e.brand_name}</Link>
             <ChevronRight size={14} />
-            <span className="font-medium text-gray-800" aria-current="page">{e.brand_name}</span>
+            <span className="font-medium text-gray-800" aria-current="page">{labelOf(e)}</span>
           </nav>
 
           {/* ── Ringkasan ─────────────────────────────────────────── */}
