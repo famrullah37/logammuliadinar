@@ -47,7 +47,8 @@ export default async function NotaPage({ params }: Props) {
         ["Pembayaran", paymentLabel(r.payment_method)],
         ["Pengiriman", r.channel === "store" ? "Pembelian langsung di toko" : r.delivery_method === "pickup" ? "Ambil di toko" : "Dikirim"],
         ...(r.delivery_method === "delivery"
-          ? ([["Alamat", [r.delivery_address, r.delivery_city, r.delivery_postal_code].filter(Boolean).join(", ")]] as [string, string][])
+          // S-14: link nota bisa diteruskan — alamat jalan tidak ditampilkan, cukup kota & kode pos.
+          ? ([["Dikirim ke", [r.delivery_city, r.delivery_postal_code].filter(Boolean).join(" ") || "—"]] as [string, string][])
           : []),
       ]
     : [

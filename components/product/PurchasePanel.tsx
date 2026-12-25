@@ -6,7 +6,7 @@ import { ArrowRight, Check, Minus, Plus } from "lucide-react";
 import type { VariantPrice } from "@/lib/catalog";
 
 const formatRupiah = (v: number) => `Rp ${v.toLocaleString("id-ID")}`;
-const MAX_QTY = 1000; // sama dengan batas di API /api/orders
+const MAX_QTY = 20; // sama dengan ONLINE_MAX_QTY di API /api/orders
 
 export default function PurchasePanel({
   variantId,

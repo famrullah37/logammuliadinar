@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomInt } from "node:crypto";
 import { BusinessError, PG, pgErrorCode, withTransaction, type Tx } from "@/lib/db";
 import { changeStock, lockPriceRow } from "@/lib/ledger";
+import { expireStaleOrders } from "@/lib/order-expiry";
 import { UUID_RE } from "@/lib/queries";
 import { rateLimit } from "@/lib/rate-limit";
 import { isValidEmail, isValidPhone, LIMITS, normalizePhone, tooLong } from "@/lib/validate";
@@ -13,6 +14,8 @@ function generateOrderNumber(): string {
 }
 
 const MAX_INSERT_ATTEMPTS = 8;
+/** Batas keping per pesanan online (stok ditahan sampai dibayar). Lebih dari ini lewat WhatsApp/toko. */
+const ONLINE_MAX_QTY = 20;
 const KODE_UNIK_MIN = 500;
 const KODE_UNIK_MAX = 999;
 
@@ -48,8 +51,11 @@ export async function POST(req: NextRequest) {
   if (!UUID_RE.test(variant_id) || !UUID_RE.test(brand_id)) {
     return NextResponse.json({ error: "Produk tidak valid" }, { status: 400 });
   }
-  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000) {
-    return NextResponse.json({ error: "Jumlah harus bilangan bulat 1–1000" }, { status: 400 });
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > ONLINE_MAX_QTY) {
+    return NextResponse.json(
+      { error: `Jumlah per pesanan online 1–${ONLINE_MAX_QTY} keping. Untuk jumlah lebih besar, hubungi kami via WhatsApp.` },
+      { status: 400 },
+    );
   }
   if (!["pickup", "delivery"].includes(delivery_method)) {
     return NextResponse.json({ error: "Metode pengiriman tidak valid" }, { status: 400 });
@@ -85,6 +91,9 @@ export async function POST(req: NextRequest) {
   // Dihitung setelah validasi agar salah isi form tidak menghabiskan jatah.
   const limited = await rateLimit("order", req);
   if (limited) return limited;
+
+  // Lepas stok & kode unik dari pesanan lama yang tidak pernah dikonfirmasi.
+  await expireStaleOrders();
 
   try {
     const order = await withTransaction(async (tx) => {

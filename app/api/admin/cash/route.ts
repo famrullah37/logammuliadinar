@@ -3,6 +3,7 @@ import { query, queryOne } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { MANUAL_CASH_CATEGORIES } from "@/lib/ledger";
 import { parsePeriod, todayJakarta } from "@/lib/period";
+import { audit } from "@/lib/audit";
 
 // Admin: buku kas per periode (?from=YYYY-MM-DD&to=YYYY-MM-DD) dengan saldo awal & akhir.
 export async function GET(req: NextRequest) {
@@ -71,6 +72,7 @@ export async function POST(req: NextRequest) {
        VALUES ($1, $2, $3, $4, $5, 'manual') RETURNING id`,
       [date, direction, amount, body.category, description],
     );
+    await audit(req, "cash.create", { target: (row as { id: string }).id, detail: { direction, category: body.category, amount, entry_date: date } });
     return NextResponse.json(row, { status: 201 });
   } catch (err) {
     console.error("POST /api/admin/cash", err);

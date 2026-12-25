@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { query } from "./db";
 import { PRICE_SELECT } from "./queries";
-import { getCatalog } from "./catalog";
+import { getCatalog, publicStock } from "./catalog";
 import type { LandingPriceItem } from "./types";
 
 /** Data tabel harga beranda (dipakai render server & /api/prices), lengkap dengan link detail. cache() → sekali per request. */
@@ -11,6 +11,7 @@ export const getLandingPrices = cache(async (): Promise<LandingPriceItem[]> => {
   const hrefByPrice = new Map(catalog.map((e) => [e.price_id, e.href]));
   return rows.map((r) => ({
     ...r,
+    stock: publicStock(r.stock ?? null),
     // pg mengembalikan Date; samakan dengan bentuk JSON (string ISO) untuk klien.
     updated_at: r.updated_at ? new Date(r.updated_at).toISOString() : undefined,
     href: hrefByPrice.get(r.id) ?? null,

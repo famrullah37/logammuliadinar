@@ -46,10 +46,11 @@ if (!process.env.DATABASE_URL) {
   process.exit(1);
 }
 
-// Format harus sama dengan hashPassword() di lib/auth.ts
+// Format & parameter harus sama dengan hashPassword() di lib/auth.ts (S-10).
+const N = 32768, r = 8, p = 3;
 const salt = randomBytes(16);
-const hash = scryptSync(password, salt, 64);
-const passwordHash = `scrypt$${salt.toString("hex")}$${hash.toString("hex")}`;
+const hash = scryptSync(password, salt, 64, { N, r, p, maxmem: 256 * N * r + 1024 * 1024 });
+const passwordHash = `scrypt$${N}$${r}$${p}$${salt.toString("hex")}$${hash.toString("hex")}`;
 
 const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await client.connect();

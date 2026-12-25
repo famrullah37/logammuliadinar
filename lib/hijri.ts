@@ -45,13 +45,6 @@ export function daysUntil(target: Date, now: Date = new Date()): number {
 }
 
 /**
- * Tahun haul untuk pencatatan zakat = tahun hijriah berjalan.
- * Bulan 1–8: haul 1 Ramadhan tahun ini akan datang (zakat lebih awal = ta'jil);
- * bulan 9–12: haul 1 Ramadhan tahun ini sudah/baru lewat.
- */
-export const haulYear = (now: Date = new Date()) => hijri(now).year;
-
-/**
  * Periode haul (tahun hijriah 1 Ramadhan) untuk pembayaran zakat:
  * - selama bulan Ramadhan → haul Ramadhan tahun ini (masa pembayaran haul);
  * - Syawal s.d. Sya'ban → haul Ramadhan berikutnya (pembayaran lebih awal / ta'jil).

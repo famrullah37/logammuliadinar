@@ -28,7 +28,7 @@ interface CashData {
   entries: CashEntry[];
 }
 
-// Harus sama dengan MANUAL_CASH_CATEGORIES / CASH_CATEGORY_LABELS di lib/ledger.ts
+// Kategori manual harus sama dengan MANUAL_CASH_CATEGORIES di lib/ledger.ts
 const MANUAL = {
   in: { modal: "Setoran modal", lainnya_masuk: "Pemasukan lain" },
   out: {

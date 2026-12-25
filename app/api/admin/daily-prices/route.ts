@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { BusinessError, queryOne, withTransaction } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { UUID_RE } from "@/lib/queries";
+import { audit } from "@/lib/audit";
 
 interface Item {
   id?: unknown;
@@ -27,6 +28,7 @@ export async function POST(req: NextRequest) {
       const row = await queryOne<{ n: number }>(
         "WITH u AS (UPDATE prices SET updated_at = now() RETURNING 1) SELECT count(*)::int AS n FROM u",
       );
+      await audit(req, "prices.confirm", { detail: { count: row?.n ?? 0 } });
       return NextResponse.json({ success: true, confirmed: row?.n ?? 0 });
     } catch (err) {
       console.error("POST /api/admin/daily-prices (confirm)", err);
@@ -58,6 +60,7 @@ export async function POST(req: NextRequest) {
       }
       return count;
     });
+    await audit(req, "prices.daily_update", { detail: { count: updated, items: parsed } });
     return NextResponse.json({ success: true, updated });
   } catch (err) {
     if (err instanceof BusinessError) return NextResponse.json({ error: err.message }, { status: err.status });

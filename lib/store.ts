@@ -13,6 +13,8 @@ import { applyBuybackStatus, applyOrderStatus, type Actor, type StatusResult } f
 export interface StoreCustomer {
   /** Pengguna panel yang memproses transaksi (jejak audit). */
   actor: Actor;
+  /** S-15: kunci dari klien; kiriman ulang dengan kunci sama tidak membuat transaksi kedua */
+  idempotencyKey?: string | null;
   name: string;
   phone: string | null;
   email: string | null;
@@ -70,8 +72,30 @@ async function insertWithNumber<T>(tx: Tx, prefix: string, sql: string, values: 
 
 export type StoreResult = StatusResult & { number: string; total: number };
 
+/** Transaksi dengan kunci idempotensi ini sudah pernah diproses (hasilnya diambil ulang oleh route). */
+export class DuplicateStoreRequest extends Error {}
+
+/**
+ * S-15: klaim kunci di awal transaksi. Bila kunci sedang dipakai transaksi lain yang belum selesai,
+ * INSERT menunggu; setelah transaksi itu commit, kunci dianggap duplikat. Bila transaksi itu gagal
+ * (rollback), kunci bebas lagi sehingga kiriman ulang diproses normal.
+ */
+async function claimKey(tx: Tx, input: StoreCustomer) {
+  if (!input.idempotencyKey) return;
+  const claimed = await tx.queryOne(
+    "INSERT INTO store_idempotency (key, user_id) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING RETURNING key",
+    [input.idempotencyKey, input.actor.id],
+  );
+  if (!claimed) throw new DuplicateStoreRequest();
+}
+async function saveResult(tx: Tx, input: StoreCustomer, result: StoreResult) {
+  if (!input.idempotencyKey) return;
+  await tx.query("UPDATE store_idempotency SET result = $2 WHERE key = $1", [input.idempotencyKey, JSON.stringify(result)]);
+}
+
 export function createStoreSale(input: StoreSaleInput): Promise<StoreResult> {
   return withTransaction(async (tx) => {
+    await claimKey(tx, input);
     const { variant_id, brand_id, row } = await priceRowById(tx, input.priceId);
     if (row.stock !== null && row.stock < input.quantity) {
       throw new BusinessError(row.stock === 0 ? "Stok produk ini habis" : `Stok tidak cukup (tersisa ${row.stock})`);
@@ -92,12 +116,15 @@ export function createStoreSale(input: StoreSaleInput): Promise<StoreResult> {
     );
     await changeStock(tx, row, -input.quantity, "order", order.order_number);
     const done = await applyOrderStatus(tx, order.id, "completed", input.actor);
-    return { ...done!, number: order.order_number, total };
+    const result = { ...done!, number: order.order_number, total };
+    await saveResult(tx, input, result);
+    return result;
   });
 }
 
 export function createStoreBuyback(input: StoreBuybackInput): Promise<StoreResult> {
   return withTransaction(async (tx) => {
+    await claimKey(tx, input);
     const { variant_id, brand_id, row } = await priceRowById(tx, input.priceId);
     const unitPrice = input.unitPrice ?? Number(row.harga_buyback);
     if (!(unitPrice > 0)) throw new BusinessError("Harga buyback produk ini belum diisi", 400);
@@ -116,6 +143,8 @@ export function createStoreBuyback(input: StoreBuybackInput): Promise<StoreResul
         input.payoutMethod, input.bank?.bank ?? null, input.bank?.number ?? null, input.bank?.holder ?? null, input.actor.id],
     );
     const done = await applyBuybackStatus(tx, req.id, "completed", total, input.actor);
-    return { ...done!, number: req.request_number, total };
+    const result = { ...done!, number: req.request_number, total };
+    await saveResult(tx, input, result);
+    return result;
   });
 }

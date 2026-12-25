@@ -64,14 +64,19 @@ export async function applyOrderStatus(tx: Tx, id: string, status: TxStatus, act
   const old = await tx.queryOne<{
     status: TxStatus; order_number: string; variant_id: string; brand_id: string;
     quantity: number; total_bayar: number; total_harga: number; delivery_method: string; ongkir: number | null;
+    channel: string; payment_method: string;
   }>(
-    "SELECT status, order_number, variant_id, brand_id, quantity, total_bayar, total_harga, delivery_method, ongkir FROM orders WHERE id = $1 FOR UPDATE",
+    "SELECT status, order_number, variant_id, brand_id, quantity, total_bayar, total_harga, delivery_method, ongkir, channel, payment_method FROM orders WHERE id = $1 FOR UPDATE",
     [id],
   );
   if (!old) return null;
 
   if (old.status !== status) {
     if (old.status === "completed" && actor && actor.role !== "admin") throw new BusinessError(REVERSE_ADMIN_ONLY, 403);
+    // S-12: pembayaran transfer online diverifikasi admin (cek mutasi rekening) sebelum dinyatakan lunas.
+    if (status === "completed" && old.channel === "online" && old.payment_method === "transfer" && actor && actor.role !== "admin") {
+      throw new BusinessError("Pesanan transfer online hanya bisa diselesaikan admin setelah transfer dicek di rekening.", 403);
+    }
     if (status === "completed" && old.delivery_method === "delivery" && old.ongkir === null) {
       throw new BusinessError("Isi ongkos kirim terlebih dahulu sebelum menyelesaikan pesanan (isi 0 bila gratis ongkir).");
     }

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# flock tiruan (Git Bash tidak punya flock). FAKE_FLOCK_BUSY=1 → pura-pura sedang terkunci.
+[[ "${FAKE_FLOCK_BUSY:-0}" == 1 ]] && exit 1
+exit 0

@@ -3,6 +3,7 @@ import { getSessionUser, requireStaff } from "@/lib/auth";
 import { BusinessError } from "@/lib/db";
 import { UUID_RE } from "@/lib/queries";
 import { setBuybackStatus, TX_STATUSES, type TxStatus } from "@/lib/receipts";
+import { audit } from "@/lib/audit";
 
 // Admin: ubah status pengajuan buyback. Status 'completed' otomatis menerbitkan nota buyback.
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -26,6 +27,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const me = await getSessionUser();
     const row = await setBuybackStatus(id, status as TxStatus, finalAmount, me && { id: me.id, role: me.role });
     if (!row) return NextResponse.json({ error: "Tidak ditemukan" }, { status: 404 });
+    await audit(req, "buyback.status", { userId: me?.id ?? null, email: me?.email ?? null, target: id, detail: { status, total_final: finalAmount ?? null } });
     return NextResponse.json(row);
   } catch (err) {
     if (err instanceof BusinessError) return NextResponse.json({ error: err.message }, { status: err.status });

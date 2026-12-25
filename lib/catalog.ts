@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { query, queryOne } from "./db";
 import { UUID_RE } from "./queries";
+import { expireStaleOrders } from "./order-expiry";
 
 // ── Slug ────────────────────────────────────────────────────────────
 /** "Dinar Emas 1/4 Dinar" → "dinar-emas-1-4-dinar", "Koin Nusantara" → "koin-nusantara". */
@@ -17,6 +18,13 @@ export function slugify(text: string): string {
 
 /** Link halaman detail satu produk dari satu brand. */
 export const brandProductHref = (brandSlug: string, variantSlug: string) => `/produk/${brandSlug}/${variantSlug}`;
+
+/**
+ * S-13: jumlah stok yang dibuka ke publik. Angka persis hanya bila ≤ 20 (cukup untuk label "Habis"/"Sisa N"
+ * dan batas 20 keping per pesanan online); di atas itu ditampilkan sebagai 20.
+ */
+export const PUBLIC_STOCK_CAP = 20;
+export const publicStock = (stock: number | null) => (stock === null ? null : Math.min(stock, PUBLIC_STOCK_CAP));
 
 /** Halaman kategori harga, mis. "Dinar" → /harga/dinar, "Emas Batangan" → /harga/emas-batangan. */
 export const categoryHref = (productName: string) => `/harga/${slugify(productName)}`;
@@ -65,6 +73,7 @@ function uniqueSlugs<T extends { id: string; base: string; suffix: string }>(ite
 
 /** Satu query untuk seluruh katalog (kecil). cache() → sekali per request. */
 export const getCatalog = cache(async (): Promise<CatalogEntry[]> => {
+  await expireStaleOrders(); // stok yang ditahan pesanan kedaluwarsa dilepas sebelum ditampilkan
   const rows = await query<Omit<CatalogEntry, "brandSlug" | "variantSlug" | "href">>(
     `SELECT pr.id AS price_id, b.id AS brand_id, b.name AS brand_name,
             v.id AS variant_id, p.name AS product_name, v.type_name, v.weight, v.purity,
@@ -95,6 +104,7 @@ export const getCatalog = cache(async (): Promise<CatalogEntry[]> => {
     const variantSlug = variantSlugs.get(r.variant_id)!;
     return {
       ...r,
+      stock: publicStock(r.stock),
       updated_at: new Date(r.updated_at).toISOString(),
       brandSlug,
       variantSlug,

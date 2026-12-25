@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { hashPassword, requireAdmin } from "@/lib/auth";
 import { BusinessError, PG, pgErrorCode, query, queryOne } from "@/lib/db";
 import { isRole, parseEmail, parseName, parsePassword, USER_SELECT } from "@/lib/users";
+import { audit } from "@/lib/audit";
 
 // Admin: daftar pengguna panel admin.
 export async function GET() {
@@ -31,6 +32,7 @@ export async function POST(req: NextRequest) {
        RETURNING id, email, name, role, active, created_at`,
       [email, name, body.role, await hashPassword(password)],
     );
+    await audit(req, "user.create", { target: (row as { id: string }).id, detail: { email, role: body.role } });
     return NextResponse.json(row, { status: 201 });
   } catch (err) {
     if (err instanceof BusinessError) return NextResponse.json({ error: err.message }, { status: err.status });

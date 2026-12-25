@@ -3,6 +3,7 @@ import { getSessionUser, hashPassword, requireAdmin } from "@/lib/auth";
 import { BusinessError, withTransaction } from "@/lib/db";
 import { UUID_RE } from "@/lib/queries";
 import { assertActiveAdminRemains, isRole, parseName, parsePassword } from "@/lib/users";
+import { audit } from "@/lib/audit";
 
 // Admin: ubah role, nama, status aktif, atau reset password pengguna.
 // Menonaktifkan / reset password langsung mengakhiri sesi pengguna itu.
@@ -44,9 +45,18 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         [...values, id],
       );
       if (updated) await assertActiveAdminRemains(tx);
+      if (updated && (body.active === false || body.password !== undefined)) {
+        await tx.query("DELETE FROM admin_sessions WHERE user_id = $1", [id]);
+      }
       return updated;
     });
     if (!row) return NextResponse.json({ error: "Tidak ditemukan" }, { status: 404 });
+    // Nilai password TIDAK dicatat — hanya nama kolom yang diubah.
+    const fields = ["role", "active", "name", "password"].filter((k) => body[k] !== undefined);
+    await audit(req, "user.update", {
+      target: id,
+      detail: { fields, ...(body.role !== undefined ? { role: body.role } : {}), ...(body.active !== undefined ? { active: body.active } : {}) },
+    });
     return NextResponse.json(row);
   } catch (err) {
     if (err instanceof BusinessError) return NextResponse.json({ error: err.message }, { status: err.status });

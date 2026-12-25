@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import { Minus, Plus, Search, X } from "lucide-react";
@@ -143,6 +143,8 @@ export default function StorePosPage() {
   };
   const clear = () => { setSelectedId(""); setForm(EMPTY); };
 
+  // S-15: satu kunci per transaksi; dipakai ulang bila dikirim ulang, diganti setelah berhasil.
+  const idemKey = useRef<string>("");
   const submit = async () => {
     if (!selected) { toast.error("Pilih produk"); return; }
     if (!(todayPrice > 0) && !(isAdmin && Number(form.customPrice) > 0)) { toast.error("Harga produk ini belum diisi"); return; }
@@ -157,6 +159,7 @@ export default function StorePosPage() {
         "/api/admin/store",
         {
           method: "POST",
+          headers: { "Idempotency-Key": (idemKey.current ||= crypto.randomUUID()) },
           body: {
             kind,
             price_id: selected.id,
@@ -176,6 +179,7 @@ export default function StorePosPage() {
         },
       );
       setDone({ kind, ...res, name, phone: form.phone.trim(), change: change !== null && change >= 0 ? change : null });
+      idemKey.current = ""; // transaksi berikutnya memakai kunci baru
       toast.success(`Tersimpan · nota ${res.receipt_number}`);
       clear();
       setReloadKey((k) => k + 1);

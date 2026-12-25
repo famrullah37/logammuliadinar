@@ -155,16 +155,6 @@ export const MANUAL_CASH_CATEGORIES = {
   },
 } as const;
 
-export const CASH_CATEGORY_LABELS: Record<string, string> = {
-  penjualan: "Penjualan",
-  buyback: "Buyback",
-  koreksi: "Koreksi (pembatalan)",
-  // Zakat dicatat otomatis dari menu Zakat (ta'jil / haul), tidak lewat input manual.
-  zakat: "Zakat",
-  ...MANUAL_CASH_CATEGORIES.in,
-  ...MANUAL_CASH_CATEGORIES.out,
-};
-
 export async function addAutoCash(
   tx: Tx,
   direction: "in" | "out",

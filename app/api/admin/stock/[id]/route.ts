@@ -3,6 +3,7 @@ import { BusinessError, withTransaction } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { addAutoCash, changeStock } from "@/lib/ledger";
 import { UUID_RE } from "@/lib/queries";
+import { audit } from "@/lib/audit";
 
 type Body = { mode?: "set" | "adjust" | "purchase" | "untrack"; value?: unknown; unit_cost?: unknown; note?: unknown };
 
@@ -87,6 +88,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           throw new BusinessError("Mode tidak valid", 400);
       }
     });
+    await audit(req, `stock.${body.mode}`, { target: id, detail: { value: body.mode === "untrack" ? null : value, unit_cost: unitCost ?? null, note, stock: result.stock } });
     return NextResponse.json(result);
   } catch (err) {
     if (err instanceof BusinessError) return NextResponse.json({ error: err.message }, { status: err.status });
