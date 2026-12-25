@@ -4,6 +4,7 @@ import { requireAdmin } from "@/lib/auth";
 import { addAutoCash } from "@/lib/ledger";
 import { zakatPeriodYear } from "@/lib/hijri";
 import { computeHaul, paidEarly } from "@/lib/zakat";
+import { audit } from "@/lib/audit";
 
 const amount = (v: unknown) => {
   const n = Number(v ?? 0);
@@ -73,6 +74,7 @@ export async function POST(req: NextRequest) {
       );
       return { haul_year: haulYear, ...calc, dibayar_sebelumnya: dibayar, dibayar_sekarang: sisaKewajiban, tabungan, sisa_tabungan: sisaTabungan };
     });
+    await audit(req, "zakat.haul", { target: String(result.haul_year), detail: { dibayar_sekarang: result.dibayar_sekarang, sisa_tabungan: result.sisa_tabungan } });
     return NextResponse.json(result, { status: 201 });
   } catch (err) {
     if (err instanceof BusinessError) return NextResponse.json({ error: err.message }, { status: err.status });

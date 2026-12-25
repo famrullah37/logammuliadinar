@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Docker tiruan untuk menguji scripts/vps-backup.sh tanpa Docker sungguhan.
+# Data container ada di $FAKE_DOCKER/containers/<nama>/{image,mounts,env,dump.sql}
+#   mounts: satu baris per mount "type|name|source|destination"
+# Volume bernama ada di $FAKE_DOCKER/volumes/<nama>/ (isi file biasa).
+set -euo pipefail
+F="${FAKE_DOCKER:?FAKE_DOCKER belum di-set}"
+cmd=${1:-}; shift || true
+
+case "$cmd" in
+  ps)
+    ls "$F/containers" ;;
+  inspect)
+    [[ "$1" == "-f" ]] || { echo "fake docker: inspect butuh -f" >&2; exit 1; }
+    tpl=$2; c=$3; d="$F/containers/$c"
+    [[ -d "$d" ]] || { echo "Error: No such object: $c" >&2; exit 1; }
+    if [[ "$tpl" == *Config.Image* ]]; then cat "$d/image"
+    elif [[ "$tpl" == *'.Type}}|'* ]]; then cat "$d/mounts" 2>/dev/null || true
+    else # daftar sumber: nama volume, atau path untuk bind
+      while IFS='|' read -r t n s _; do [[ -z "$t" ]] && continue; [[ "$t" == volume ]] && echo "$n" || echo "$s"; done < <(cat "$d/mounts" 2>/dev/null || true)
+    fi ;;
+  exec)
+    [[ "$1" == "-i" ]] && shift
+    c=$1; shift; d="$F/containers/$c"
+    case "$1" in
+      printenv) grep -E "^$2=" "$d/env" 2>/dev/null | cut -d= -f2- || true ;;
+      pg_dumpall) echo "$*" >> "$F/calls.log"; cat "$d/dump.sql" ;;
+      *) echo "fake docker: exec $1 tidak didukung" >&2; exit 1 ;;
+    esac ;;
+  run)
+    # docker run --rm -v VOL:/v:ro -v DEST:/b alpine tar czf /b/FILE -C /v .
+    vol=""; dest=""; args=()
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --rm) shift ;;
+        -v) m=$2; shift 2
+            case "$m" in *:/v:ro|*:/v) vol=${m%%:/v*} ;; *:/b) dest=${m%:/b} ;; esac ;;
+        alpine) shift; args=("$@"); break ;;
+        *) shift ;;
+      esac
+    done
+    [[ "${args[0]} ${args[1]}" == "tar czf" ]] || { echo "fake docker: run hanya untuk tar" >&2; exit 1; }
+    out="$dest/${args[2]#/b/}"
+    tar czf "$out" -C "$F/volumes/$vol" . ;;
+  *)
+    echo "fake docker: perintah $cmd tidak didukung" >&2; exit 1 ;;
+esac

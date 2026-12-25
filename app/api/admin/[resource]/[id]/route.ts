@@ -3,6 +3,7 @@ import { queryOne } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { dbErrorResponse, getResource, parseBody } from "@/lib/admin-resources";
 import { UUID_RE } from "@/lib/queries";
+import { audit } from "@/lib/audit";
 
 type Ctx = { params: Promise<{ resource: string; id: string }> };
 
@@ -31,6 +32,7 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
       [...parsed.values, target.id],
     );
     if (!row) return NextResponse.json({ error: "Tidak ditemukan" }, { status: 404 });
+    await audit(req, `${target.resource.table}.update`, { target: target.id, detail: Object.fromEntries(parsed.columns.map((c, i) => [c, parsed.values[i]])) });
     return NextResponse.json(row);
   } catch (err) {
     return dbErrorResponse(err, `PUT /api/admin/${target.resource.table}`);
@@ -38,7 +40,7 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
 }
 
 // Admin: hapus data.
-export async function DELETE(_req: NextRequest, ctx: Ctx) {
+export async function DELETE(req: NextRequest, ctx: Ctx) {
   const denied = await requireAdmin();
   if (denied) return denied;
 
@@ -66,6 +68,7 @@ export async function DELETE(_req: NextRequest, ctx: Ctx) {
     }
     const row = await queryOne(`DELETE FROM ${target.resource.table} WHERE id = $1 RETURNING id`, [target.id]);
     if (!row) return NextResponse.json({ error: "Tidak ditemukan" }, { status: 404 });
+    await audit(req, `${target.resource.table}.delete`, { target: target.id });
     return NextResponse.json({ success: true });
   } catch (err) {
     return dbErrorResponse(err, `DELETE /api/admin/${target.resource.table}`);

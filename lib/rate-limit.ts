@@ -7,7 +7,8 @@ export const RATE_LIMITS = {
   order: { limit: 5, windowSec: 60 * 60, message: "Terlalu banyak pesanan dari perangkat ini. Coba lagi nanti." },
   lookup: { limit: 20, windowSec: 15 * 60, message: "Terlalu banyak percobaan cek pesanan. Coba lagi beberapa menit lagi." },
   login: { limit: 10, windowSec: 15 * 60, message: "Terlalu banyak percobaan login. Coba lagi beberapa menit lagi." },
-  loginEmail: { limit: 20, windowSec: 60 * 60, message: "Terlalu banyak percobaan login untuk akun ini. Coba lagi nanti." },
+  // S-20: jendela 15 menit — admin asli tidak terkunci lama bila emailnya dicoba orang lain.
+  loginEmail: { limit: 20, windowSec: 15 * 60, message: "Terlalu banyak percobaan login untuk akun ini. Coba lagi beberapa menit lagi." },
   buyback: { limit: 5, windowSec: 60 * 60, message: "Terlalu banyak pengajuan buyback dari perangkat ini. Coba lagi nanti." },
 } as const;
 
@@ -77,9 +78,10 @@ export async function hit(name: RateLimitName, identifier: string): Promise<Resu
       const res = (await redis.eval(INCR_SCRIPT, 1, key, windowSec)) as [number, number];
       [count, ttl] = res;
     } catch (err) {
-      // Fail-open: Redis bermasalah tidak boleh menghentikan penjualan.
-      console.error(`[rate-limit] gagal cek ${name}, request diloloskan:`, (err as Error).message);
-      return { allowed: true, remaining: limit, retryAfterSec: 0 };
+      // S-04: Redis bermasalah → tetap batasi dengan penghitung di memori proses (bukan diloloskan),
+      // agar tebak-password tidak tanpa batas. Penjualan tetap jalan dengan batas yang sama.
+      console.error(`[rate-limit] Redis gagal untuk ${name}, pakai penghitung memori:`, (err as Error).message);
+      [count, ttl] = hitMemory(key, windowSec);
     }
   } else {
     [count, ttl] = hitMemory(key, windowSec);

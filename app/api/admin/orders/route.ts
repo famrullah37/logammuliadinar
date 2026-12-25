@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { requireStaff } from "@/lib/auth";
+import { expireStaleOrders } from "@/lib/order-expiry";
 import { actorColumns, ORDER_SELECT } from "@/lib/queries";
 
 const SELECT = ORDER_SELECT.replace("SELECT o.*,", `SELECT o.*, ${actorColumns("o")},`);
@@ -12,6 +13,7 @@ export async function GET(req: NextRequest) {
   const denied = await requireStaff();
   if (denied) return denied;
 
+  await expireStaleOrders();
   const status = req.nextUrl.searchParams.get("status");
   try {
     const rows =

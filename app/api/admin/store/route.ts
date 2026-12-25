@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser, requireStaff } from "@/lib/auth";
 import { BusinessError } from "@/lib/db";
 import { UUID_RE } from "@/lib/queries";
-import { createStoreBuyback, createStoreSale } from "@/lib/store";
+import { createStoreBuyback, createStoreSale, DuplicateStoreRequest } from "@/lib/store";
+import { queryOne } from "@/lib/db";
 import { isValidEmail, isValidPhone, LIMITS, normalizePhone, tooLong } from "@/lib/validate";
+import { audit } from "@/lib/audit";
 
 interface StorePayload {
   kind?: string;
@@ -75,7 +77,12 @@ export async function POST(req: NextRequest) {
   ]);
   if (lengthError) return bad(lengthError);
 
-  const customer = { actor: { id: me.id, role: me.role }, name, phone: phone ? normalizePhone(phone) : null, email: email || null, notes: notes || null };
+  // S-15: kunci idempotensi dari klien (UUID per transaksi; dikirim ulang saat jaringan putus / klik ganda).
+  const idemHeader = req.headers.get("idempotency-key")?.trim() || null;
+  if (idemHeader && !/^[A-Za-z0-9_-]{8,100}$/.test(idemHeader)) return bad("Idempotency-Key tidak valid");
+  const idempotencyKey = idemHeader ? `${me.id}:${idemHeader}` : null;
+
+  const customer = { actor: { id: me.id, role: me.role }, idempotencyKey, name, phone: phone ? normalizePhone(phone) : null, email: email || null, notes: notes || null };
   try {
     const result =
       kind === "sale"
@@ -90,8 +97,17 @@ export async function POST(req: NextRequest) {
             hasCertificate: body.has_certificate === true,
             hasPackaging: body.has_packaging === true,
           });
+    await audit(req, `store.${kind}`, {
+      userId: me.id, email: me.email, target: result.number,
+      detail: { price_id: body.price_id, quantity, total: result.total, payment_method: method, custom_price: unitPrice !== undefined },
+    });
     return NextResponse.json(result, { status: 201 });
   } catch (err) {
+    if (err instanceof DuplicateStoreRequest) {
+      const prev = await queryOne<{ result: unknown }>("SELECT result FROM store_idempotency WHERE key = $1", [idempotencyKey]);
+      if (prev?.result) return NextResponse.json(prev.result, { status: 200 });
+      return NextResponse.json({ error: "Transaksi yang sama sedang diproses. Muat ulang daftar transaksi." }, { status: 409 });
+    }
     if (err instanceof BusinessError) return NextResponse.json({ error: err.message }, { status: err.status });
     console.error("POST /api/admin/store", err);
     return NextResponse.json({ error: "Gagal menyimpan transaksi" }, { status: 500 });

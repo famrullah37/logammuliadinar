@@ -295,3 +295,36 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS created_by uuid REFERENCES admin_use
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS status_by uuid REFERENCES admin_users(id) ON DELETE SET NULL;
 ALTER TABLE buyback_requests ADD COLUMN IF NOT EXISTS created_by uuid REFERENCES admin_users(id) ON DELETE SET NULL;
 ALTER TABLE buyback_requests ADD COLUMN IF NOT EXISTS status_by uuid REFERENCES admin_users(id) ON DELETE SET NULL;
+
+-- S-05: jejak audit login & aksi admin.
+CREATE TABLE IF NOT EXISTS audit_log (
+  id       bigserial PRIMARY KEY,
+  at       timestamptz NOT NULL DEFAULT now(),
+  user_id  uuid REFERENCES admin_users(id) ON DELETE SET NULL,
+  email    text,                 -- email pengguna / email yang dicoba saat login gagal
+  action   text NOT NULL,        -- mis. login.failed, cash.delete, user.update
+  target   text,                 -- id / nomor data yang diubah
+  ip       text,
+  detail   jsonb
+);
+CREATE INDEX IF NOT EXISTS audit_log_at_idx ON audit_log (at DESC);
+CREATE INDEX IF NOT EXISTS audit_log_action_at_idx ON audit_log (action, at DESC);
+
+-- S-09: sesi panel admin di server.
+CREATE TABLE IF NOT EXISTS admin_sessions (
+  id         text PRIMARY KEY,                 -- id acak 128-bit di dalam token
+  user_id    uuid NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  last_seen  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS admin_sessions_user_idx ON admin_sessions (user_id);
+CREATE INDEX IF NOT EXISTS admin_sessions_last_seen_idx ON admin_sessions (last_seen);
+
+-- S-15: idempotensi transaksi toko.
+CREATE TABLE IF NOT EXISTS store_idempotency (
+  key        text PRIMARY KEY,
+  user_id    uuid REFERENCES admin_users(id) ON DELETE CASCADE,
+  result     jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS store_idempotency_created_idx ON store_idempotency (created_at);

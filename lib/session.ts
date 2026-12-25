@@ -10,7 +10,6 @@ export const SESSION_COOKIE = "lmd_admin_session";
  * memperpanjangnya (proxy.ts), dan klien mengirim "detak" saat pengguna aktif (IdleLogout).
  */
 export const SESSION_IDLE_SECONDS = 15 * 60;
-export const SESSION_MAX_AGE_SECONDS = SESSION_IDLE_SECONDS;
 
 /** Opsi cookie sesi; cookie ikut kedaluwarsa bersama token. */
 export const sessionCookieOptions = () => ({
@@ -18,7 +17,7 @@ export const sessionCookieOptions = () => ({
   sameSite: "lax" as const,
   secure: process.env.NODE_ENV === "production",
   path: "/",
-  maxAge: SESSION_MAX_AGE_SECONDS,
+  maxAge: SESSION_IDLE_SECONDS,
 });
 
 function getSecret(): string {
@@ -37,23 +36,26 @@ function sign(payload: string): string {
 export const passwordVersion = (passwordHash: string) =>
   createHash("sha256").update(passwordHash).digest("base64url").slice(0, 16);
 
-function issueToken(userId: string, pwdVersion: string): string {
+// Token: "<userId>.<sid>.<pwdVersion>.<expiresAtMs>.<hmac>". sid = id baris admin_sessions (S-09):
+// logout / nonaktif menghapus barisnya sehingga token yang tersalin ikut tidak berlaku.
+function issueToken(userId: string, sid: string, pwdVersion: string): string {
   const expiresAt = Date.now() + SESSION_IDLE_SECONDS * 1000;
-  const payload = `${userId}.${pwdVersion}.${expiresAt}`;
+  const payload = `${userId}.${sid}.${pwdVersion}.${expiresAt}`;
   return `${payload}.${sign(payload)}`;
 }
 
-export function createSessionToken(userId: string, passwordHash: string): string {
-  return issueToken(userId, passwordVersion(passwordHash));
+export function createSessionToken(userId: string, passwordHash: string, sid: string): string {
+  return issueToken(userId, sid, passwordVersion(passwordHash));
 }
 
 /** Perpanjang sesi yang masih sah (aktivitas pengguna). Hak akses tetap dicek ke DB di setiap API. */
-export function renewSessionToken(session: { userId: string; pwdVersion: string }): string {
-  return issueToken(session.userId, session.pwdVersion);
+export function renewSessionToken(session: { userId: string; sid: string; pwdVersion: string }): string {
+  return issueToken(session.userId, session.sid, session.pwdVersion);
 }
 
 export interface SessionInfo {
   userId: string;
+  sid: string;
   pwdVersion: string;
   expiresAt: number;
 }
@@ -62,12 +64,12 @@ export interface SessionInfo {
 export function verifySessionToken(token: string | undefined | null): SessionInfo | null {
   if (!token) return null;
   const parts = token.split(".");
-  if (parts.length !== 4) return null;
-  const [userId, pwdVersion, expiresAt, signature] = parts;
+  if (parts.length !== 5) return null; // token format lama (tanpa sid) ditolak → login ulang
+  const [userId, sid, pwdVersion, expiresAt, signature] = parts;
 
   let expected: string;
   try {
-    expected = sign(`${userId}.${pwdVersion}.${expiresAt}`);
+    expected = sign(`${userId}.${sid}.${pwdVersion}.${expiresAt}`);
   } catch {
     return null;
   }
@@ -75,5 +77,5 @@ export function verifySessionToken(token: string | undefined | null): SessionInf
   const b = Buffer.from(expected);
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
   if (!/^\d+$/.test(expiresAt) || Number(expiresAt) < Date.now()) return null;
-  return { userId, pwdVersion, expiresAt: Number(expiresAt) };
+  return { userId, sid, pwdVersion, expiresAt: Number(expiresAt) };
 }

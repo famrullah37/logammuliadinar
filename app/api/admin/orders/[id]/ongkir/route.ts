@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { BusinessError, withTransaction } from "@/lib/db";
 import { requireStaff } from "@/lib/auth";
 import { UUID_RE } from "@/lib/queries";
+import { audit } from "@/lib/audit";
 
 /**
  * Admin: isi/ubah ongkos kirim pesanan 'delivery' (ongkir belum bisa dihitung otomatis).
@@ -40,6 +41,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         [value, id],
       );
     });
+    await audit(req, "order.ongkir", { target: id, detail: { ongkir: value } });
     return NextResponse.json(row);
   } catch (err) {
     if (err instanceof BusinessError) return NextResponse.json({ error: err.message }, { status: err.status });

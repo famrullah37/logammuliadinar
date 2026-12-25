@@ -24,6 +24,8 @@ function SuksesContent() {
   const orderNumber = searchParams.get("no") ?? "";
   const phone = searchParams.get("phone") ?? "";
   const [order, setOrder] = useState<Order | null>(null);
+  // S-21: isi halaman hanya ditampilkan untuk pesanan yang terverifikasi (nomor + HP), bukan teks dari URL.
+  const [checked, setChecked] = useState(false);
   const [copied, setCopied] = useState(false);
   const [accounts, setAccounts] = useState<{ bank: string; account_number: string; holder: string }[]>([]);
 
@@ -37,7 +39,8 @@ function SuksesContent() {
     if (!orderNumber || !phone) return;
     api<Order>("/api/orders/lookup", { method: "POST", body: { order_number: orderNumber, phone } })
       .then(setOrder)
-      .catch(() => setOrder(null));
+      .catch(() => setOrder(null))
+      .finally(() => setChecked(true));
   }, [orderNumber, phone]);
 
   const awaitingOngkir = order?.delivery_method === "delivery" && (order.ongkir === null || order.ongkir === undefined);
@@ -48,6 +51,31 @@ function SuksesContent() {
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
+
+  const loading = !!orderNumber && !!phone && !checked;
+  if (loading) {
+    return <div className="min-h-screen bg-[#f7f4ed] flex items-center justify-center px-4 text-gray-500">Memeriksa pesanan…</div>;
+  }
+  if (!order) {
+    return (
+      <div className="min-h-screen bg-[#f7f4ed] flex items-center justify-center px-4">
+        <div className="w-full max-w-md text-center space-y-6">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900">Pesanan tidak ditemukan</h1>
+            <p className="text-gray-500 mt-2">Periksa kembali nomor pesanan dan nomor WhatsApp Anda, lalu cek status pesanan.</p>
+          </div>
+          <div className="flex flex-col gap-3">
+            <Link href="/pesanan" className="w-full bg-[#1c424f] hover:bg-[#15323c] text-white font-semibold py-3 rounded-xl transition text-center">
+              Cek Status Pesanan
+            </Link>
+            <Link href="/" className="w-full bg-white border border-[#908974]/40 hover:bg-[#f7f4ed] text-[#1c424f] font-semibold py-3 rounded-xl transition text-center">
+              Kembali ke Beranda
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#f7f4ed] flex items-center justify-center px-4">
@@ -70,7 +98,7 @@ function SuksesContent() {
         {/* Nomor pesanan */}
         <div className="bg-white rounded-2xl border border-[#908974]/30 shadow-sm p-6 space-y-3">
           <p className="text-sm text-gray-500">Nomor Pesanan Anda</p>
-          <p className="text-2xl font-bold text-[#1c424f] tracking-wide">{orderNumber || "—"}</p>
+          <p className="text-2xl font-bold text-[#1c424f] tracking-wide">{order.order_number}</p>
           <p className="text-xs text-gray-400">Simpan nomor ini untuk mengecek status pesanan</p>
         </div>
 

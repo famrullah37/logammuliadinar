@@ -4,6 +4,7 @@ import { requireAdmin } from "@/lib/auth";
 import { addAutoCash } from "@/lib/ledger";
 import { UUID_RE } from "@/lib/queries";
 import { zakatPeriodYear } from "@/lib/hijri";
+import { audit } from "@/lib/audit";
 
 /**
  * Admin: keluarkan dana zakat lebih awal (ta'jil) dari tabungan penyisihan penjualan.
@@ -54,6 +55,7 @@ export async function POST(req: NextRequest) {
       );
       return { payout_id: payout!.id, paid_date: payout!.paid_date, amount: total, count: rows.length };
     });
+    await audit(req, "zakat.payout", { target: result.payout_id, detail: { amount: result.amount, count: result.count } });
     return NextResponse.json(result, { status: 201 });
   } catch (err) {
     if (err instanceof BusinessError) return NextResponse.json({ error: err.message }, { status: err.status });
