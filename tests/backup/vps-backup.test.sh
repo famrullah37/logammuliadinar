@@ -104,5 +104,43 @@ check "file konfigurasi bukan milik root → ditolak" "[[ $rc != 0 ]] && grep -q
 FAKE_FLOCK_BUSY=1 bash "$SCRIPT" > "$T/out5.log" 2>&1; rc=$?
 check "backup lain sedang jalan → dilewati dengan aman" "[[ $rc == 0 ]] && grep -q 'masih berjalan' '$BACKUP_ROOT/backup.log'"
 
+# ── 7. Folder data di DALAM repo Git (mis. paskatema web-paskatema/uploads) tetap ikut
+mkdir -p "$DOCKER_ROOT/paskatema/web-paskatema/uploads" "$DOCKER_ROOT/paskatema/web-paskatema/content"
+git -C "$DOCKER_ROOT/paskatema/web-paskatema" init -q
+echo audio > "$DOCKER_ROOT/paskatema/web-paskatema/uploads/rekaman.webm"
+echo hal > "$DOCKER_ROOT/paskatema/web-paskatema/content/beranda.md"
+mk paskatema_api "node:24" "bind||$DOCKER_ROOT/paskatema/web-paskatema/content|/app/content\nbind||$DOCKER_ROOT/paskatema/web-paskatema/uploads|/app/uploads\n"
+rm -rf "$BACKUP_ROOT"/20*_*
+bash "$SCRIPT" > "$T/out6.log" 2>&1; rc=$?
+D=$(ls -d "$BACKUP_ROOT"/20*_* 2>/dev/null | head -1)
+check "subfolder data di dalam repo Git diarsipkan (uploads)" "[[ $rc == 0 ]] && tar tzf \$(ls '$D'/bind-*web-paskatema_uploads*.tgz) | grep -q rekaman.webm" "$(tail -3 "$T/out6.log")"
+check "subfolder data di dalam repo Git diarsipkan (content)" "ls '$D'/bind-*web-paskatema_content*.tgz >/dev/null 2>&1"
+check "akar repo kode tetap dilewati" "! ls '$D'/bind-*src*.tgz >/dev/null 2>&1"
+
+# ── 8. DB_DUMP=0: database sudah dicadangkan tool lain (backup-db) → tidak didump ganda
+rm -rf "$BACKUP_ROOT"/20*_*
+DB_DUMP=0 bash "$SCRIPT" > "$T/out7.log" 2>&1; rc=$?
+D=$(ls -d "$BACKUP_ROOT"/20*_* 2>/dev/null | head -1)
+check "DB_DUMP=0 → tidak ada dump pg-*.sql.gz" "[[ $rc == 0 ]] && ! ls '$D'/pg-*.sql.gz >/dev/null 2>&1" "$(tail -3 "$T/out7.log")"
+check "DB_DUMP=0 → data mentah Postgres tetap tidak di-tar" "! ls '$D'/vol-pgdata.tgz >/dev/null 2>&1"
+check "DB_DUMP=0 → konfigurasi & volume tetap dicadangkan" "[[ -s '$D/config-docker.tgz' && -s '$D/vol-traefik_letsencrypt.tgz' ]]"
+
+# ── 9. EXCLUDE_VOLUMES: volume tertentu dilewati
+rm -rf "$BACKUP_ROOT"/20*_*
+EXCLUDE_VOLUMES='^traefik_' bash "$SCRIPT" > "$T/out8.log" 2>&1; rc=$?
+D=$(ls -d "$BACKUP_ROOT"/20*_* 2>/dev/null | head -1)
+check "EXCLUDE_VOLUMES → volume yang cocok dilewati" "[[ $rc == 0 ]] && ! ls '$D'/vol-traefik_letsencrypt.tgz >/dev/null 2>&1"
+
+# ── 10. Salinan luar VPS: cadangan hari ini + EXTRA_DIRS (mis. /root/backup-db) ikut terkirim
+export FAKE_RCLONE="$T/remote"
+mkdir -p "$T/backup-db/postgresql-wsnb-postgresql-1"
+echo dump > "$T/backup-db/postgresql-wsnb-postgresql-1/logammuliadinar_2026-12-31_0215.sql.gz"
+rm -rf "$BACKUP_ROOT"/20*_*
+RCLONE_REMOTE="r2crypt:vps-backup" EXTRA_DIRS="$T/backup-db" DB_DUMP=0 bash "$SCRIPT" > "$T/out9.log" 2>&1; rc=$?
+STAMP=$(basename "$(ls -d "$BACKUP_ROOT"/20*_* | head -1)")
+check "cadangan hari ini terkirim ke tujuan luar" "[[ $rc == 0 && -s '$T/remote/vps-backup/$STAMP/config-docker.tgz' ]]" "$(tail -3 "$T/out9.log")"
+check "EXTRA_DIRS (backup-db) terkirim ke tujuan luar" "[[ -s '$T/remote/vps-backup/extra/backup-db/postgresql-wsnb-postgresql-1/logammuliadinar_2026-12-31_0215.sql.gz' ]]"
+check "log mencatat pengiriman EXTRA_DIRS" "grep -q 'extra.*backup-db: OK' '$BACKUP_ROOT/backup.log'"
+
 echo; echo "$pass lulus, $fail gagal"
 [[ $fail == 0 ]]

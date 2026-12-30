@@ -12,7 +12,8 @@
 #
 # Pemasangan (sekali, sebagai root di VPS):
 #   cp /docker/logammuliadinar/scripts/vps-backup.sh /usr/local/bin/vps-backup && chmod 700 /usr/local/bin/vps-backup
-#   nano /etc/vps-backup.conf        # opsional, lihat "Konfigurasi" di bawah
+#   nano /etc/vps-backup.conf        # opsional, lihat "Konfigurasi" di bawah. Contoh VPS ini (DB oleh backup-db):
+#       DB_DUMP=0  EXTRA_DIRS="/root/backup-db"  KEEP_DAYS=7  REMOTE_KEEP_DAYS=14  RCLONE_REMOTE="r2crypt:vps-backup"
 #   vps-backup                       # coba sekali, cek hasilnya
 #   crontab -e  →  30 2 * * * /usr/local/bin/vps-backup >/dev/null 2>&1    (setiap hari 02.30)
 #
@@ -29,9 +30,12 @@ umask 077   # dump & .env berisi rahasia: hanya root yang bisa membaca
 BACKUP_ROOT="${BACKUP_ROOT:-/root/backups}"   # folder cadangan di VPS
 KEEP_DAYS="${KEEP_DAYS:-14}"                  # simpan N hari di VPS
 DOCKER_ROOT="${DOCKER_ROOT:-/docker}"         # folder semua stack Docker
-EXCLUDE_CONTAINERS="odoo"            # regex nama container yang dilewati (Odoo belum dipakai). Kosongkan untuk ikut semua.
-RCLONE_REMOTE=""                     # tujuan luar VPS, mis. "r2crypt:vps-backup" atau "b2crypt:vps-backup" (kosong = hanya di VPS)
-REMOTE_KEEP_DAYS=30                  # simpan N hari di tujuan luar
+EXCLUDE_CONTAINERS="${EXCLUDE_CONTAINERS-odoo}"   # regex nama container yang dilewati (Odoo belum dipakai). Kosongkan untuk ikut semua.
+EXCLUDE_VOLUMES="${EXCLUDE_VOLUMES:-}"          # regex nama volume yang dilewati (mis. cache). Kosong = semua volume data ikut.
+DB_DUMP="${DB_DUMP:-1}"                         # 0 = database sudah dicadangkan tool lain (mis. backup-db) → tidak didump di sini
+EXTRA_DIRS="${EXTRA_DIRS:-}"                    # folder lain yang ikut dikirim ke tujuan luar, mis. "/root/backup-db" (dipisah spasi)
+RCLONE_REMOTE="${RCLONE_REMOTE:-}"              # tujuan luar VPS, mis. "r2crypt:vps-backup" atau "b2crypt:vps-backup" (kosong = hanya di VPS)
+REMOTE_KEEP_DAYS="${REMOTE_KEEP_DAYS:-30}"      # simpan N hari di tujuan luar
 MIN_FREE_GB="${MIN_FREE_GB:-3}"               # batal bila sisa disk kurang dari ini
 CONF="${VPS_BACKUP_CONF:-/etc/vps-backup.conf}"
 if [[ -f "$CONF" ]]; then
@@ -80,6 +84,7 @@ for c in $(docker ps --format '{{.Names}}'); do
   fi
   excluded "$c" && { log "lewati (dikecualikan): $c"; continue; }
   is_postgres "$c" || continue
+  [[ "$DB_DUMP" == 0 ]] && { log "db   $c: dilewati (DB_DUMP=0, dicadangkan tool lain)"; continue; }
   user=$(docker exec "$c" printenv POSTGRES_USER 2>/dev/null || true)
   user=${user:-postgres}
   out="$DEST/pg-$c.sql.gz"
@@ -109,14 +114,19 @@ for c in $(docker ps --format '{{.Names}}'); do
     [[ -n "${SKIP_SOURCES[$key]:-}" || -n "${DONE[$key]:-}" ]] && continue
     case "$dst" in /var/run/docker.sock|/etc/localtime|/etc/timezone) continue ;; esac
     if [[ "$type" == "volume" ]]; then
+      if [[ -n "$EXCLUDE_VOLUMES" && "$name" =~ $EXCLUDE_VOLUMES ]]; then
+        log "lewati volume (EXCLUDE_VOLUMES): $name"; DONE["$key"]=1; continue
+      fi
       safe=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '_')
       docker run --rm -v "$name":/v:ro -v "$DEST":/b alpine tar czf "/b/vol-$safe.tgz" -C /v .
       log "vol  $name ($c:$dst): $(du -h "$DEST/vol-$safe.tgz" | cut -f1)"
     elif [[ "$type" == "bind" && -d "$src" && "$src" != / && "$src" != /var/run* && "$src" != /etc* ]]; then
       # Hanya folder data di bawah /docker (kode sumber & node_modules dilewati).
       [[ "$src" == "$DOCKER_ROOT"/* ]] || continue
-      # Folder kode (ada .git di folder itu atau di atasnya) sudah ada di GitHub → lewati.
-      if git -C "$src" rev-parse --is-inside-work-tree >/dev/null 2>&1 || [[ -e "$src/.git" ]]; then
+      # Akar repo kode (folder yang berisi .git) sudah ada di GitHub → lewati. Subfolder data di DALAM
+      # repo (mis. web-app/uploads, web-app/content — biasanya di-.gitignore) tetap dicadangkan.
+      top=$(git -C "$src" rev-parse --show-toplevel 2>/dev/null || true)
+      if [[ -e "$src/.git" ]] || { [[ -n "$top" ]] && [[ "$(cd "$top" && pwd -P)" == "$(cd "$src" && pwd -P)" ]]; }; then
         log "lewati kode (ada di Git): $src ($c:$dst)"; DONE["$key"]=1; continue
       fi
       safe=$(printf '%s' "${src#"$DOCKER_ROOT"/}" | tr -c 'A-Za-z0-9._-' '_')
@@ -144,6 +154,14 @@ if [[ -n "$RCLONE_REMOTE" ]]; then
   rclone delete "$RCLONE_REMOTE" --min-age "${REMOTE_KEEP_DAYS}d" --log-level ERROR --log-file "$LOG" || true
   rclone rmdirs "$RCLONE_REMOTE" --leave-root --log-level ERROR --log-file "$LOG" || true
   log "salin ke $RCLONE_REMOTE/$STAMP: OK"
+  # Folder tambahan (mis. /root/backup-db hasil tool backup database lain): hanya file baru yang terkirim.
+  for x in $EXTRA_DIRS; do
+    [[ -d "$x" ]] || { log "PERINGATAN: EXTRA_DIRS $x tidak ada, dilewati"; continue; }
+    name=$(basename "$x")
+    rclone copy "$x" "$RCLONE_REMOTE/extra/$name" --transfers 4 --retries 5 --log-level ERROR --log-file "$LOG"
+    rclone check "$x" "$RCLONE_REMOTE/extra/$name" --one-way --log-level ERROR --log-file "$LOG" || fail "isi extra/$name di tujuan luar tidak cocok"
+    log "salin extra $x → $RCLONE_REMOTE/extra/$name: OK"
+  done
 else
   log "PERINGATAN: RCLONE_REMOTE kosong — cadangan hanya ada di VPS ini."
 fi
