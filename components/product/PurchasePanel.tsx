@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Minus, Plus } from "lucide-react";
 import type { VariantPrice } from "@/lib/catalog";
+import { whatsappLink } from "@/lib/site";
 
 const formatRupiah = (v: number) => `Rp ${v.toLocaleString("id-ID")}`;
 const MAX_QTY = 20; // sama dengan ONLINE_MAX_QTY di API /api/orders
@@ -15,11 +16,13 @@ export default function PurchasePanel({
 }: {
   variantId: string;
   prices: VariantPrice[];
-  /** null = tidak dilacak; angka = stok tersedia (hanya untuk mode satu brand) */
+  /** 0 = stok kosong; null = tersedia/tidak dilacak. Jumlah stok tidak dikirim ke publik. */
   stock?: number | null;
 }) {
-  const maxQty = stock === null ? MAX_QTY : Math.min(MAX_QTY, stock);
+  const maxQty = MAX_QTY;
   const soldOut = stock === 0;
+  // Stok tidak ditampilkan; pemberitahuan stok kosong baru muncul saat pembeli menekan tombol beli.
+  const [soldOutNotice, setSoldOutNotice] = useState(false);
   const router = useRouter();
   // Satu brand → langsung terpilih. Lebih dari satu → pelanggan memilih sendiri.
   const [brandId, setBrandId] = useState(prices.length === 1 ? prices[0].brand_id : "");
@@ -37,6 +40,7 @@ export default function PurchasePanel({
 
   const checkout = () => {
     if (!selected) return;
+    if (soldOut) { setSoldOutNotice(true); return; }
     const params = new URLSearchParams({ variantId, brandId: selected.brand_id, qty: String(quantity) });
     router.push(`/checkout?${params.toString()}`);
   };
@@ -122,18 +126,19 @@ export default function PurchasePanel({
         </div>
       </div>
 
-      {stock !== null && stock > 0 && stock <= 5 && (
-        <p className="text-sm font-semibold text-amber-600">Stok tersisa {stock} keping</p>
-      )}
-
-      {soldOut && (
-        <div className="rounded-2xl border border-red-200 bg-red-50 p-5 text-center">
-          <p className="font-semibold text-red-700">Stok sedang habis</p>
-          <p className="mt-1 text-sm text-red-600">Hubungi kami via WhatsApp untuk ketersediaan berikutnya.</p>
+      {soldOutNotice && (
+        <div role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-center">
+          <p className="font-semibold text-amber-800">Maaf, stok produk ini sedang kosong</p>
+          <p className="mt-1 text-sm text-amber-700">Silakan hubungi kami via WhatsApp untuk pemesanan atau ketersediaan berikutnya.</p>
+          <a href={whatsappLink(`Assalamu'alaikum, saya ingin memesan ${selected ? selected.brands.name + " " : ""}(stok sedang kosong di website). Kapan tersedia?`)}
+            target="_blank" rel="noopener noreferrer"
+            className="mt-3 inline-flex rounded-full bg-[#25D366] px-5 py-2 text-sm font-semibold text-white hover:opacity-90">
+            Hubungi via WhatsApp
+          </a>
         </div>
       )}
 
-      {selected && !soldOut && (
+      {selected && (
         <div className="rounded-2xl bg-brand-ink p-5 text-white">
           <div className="flex items-baseline justify-between gap-4">
             <span className="text-sm text-white/60">Total ({quantity} keping)</span>

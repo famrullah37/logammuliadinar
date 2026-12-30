@@ -20,11 +20,10 @@ export function slugify(text: string): string {
 export const brandProductHref = (brandSlug: string, variantSlug: string) => `/produk/${brandSlug}/${variantSlug}`;
 
 /**
- * S-13: jumlah stok yang dibuka ke publik. Angka persis hanya bila ≤ 20 (cukup untuk label "Habis"/"Sisa N"
- * dan batas 20 keping per pesanan online); di atas itu ditampilkan sebagai 20.
+ * S-13: jumlah stok tidak dibuka ke publik. Pengunjung hanya tahu stok kosong (0) atau tidak (null),
+ * dan itu pun baru ditampilkan saat mencoba memesan. Batas jumlah tetap ditegakkan server (/api/orders).
  */
-export const PUBLIC_STOCK_CAP = 20;
-export const publicStock = (stock: number | null) => (stock === null ? null : Math.min(stock, PUBLIC_STOCK_CAP));
+export const publicStock = (stock: number | null) => (stock === 0 ? 0 : null);
 
 /** Halaman kategori harga, mis. "Dinar" → /harga/dinar, "Emas Batangan" → /harga/emas-batangan. */
 export const categoryHref = (productName: string) => `/harga/${slugify(productName)}`;

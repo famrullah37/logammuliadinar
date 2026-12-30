@@ -43,7 +43,7 @@ const groupByProduct = (items: LandingPriceItem[]): ProductGroup[] => {
       g.rows.set(item.variant_id, row);
     }
     g.brands.add(brandName);
-    row.byBrand[brandName] = { harga_beli: item.harga_beli, harga_buyback: item.harga_buyback, href: item.href, stock: item.stock };
+    row.byBrand[brandName] = { harga_beli: item.harga_beli, harga_buyback: item.harga_buyback, href: item.href };
   }
 
   return [...groups.entries()]
@@ -64,16 +64,6 @@ function WeightBadge({ weight, bar, size = "md" }: { weight: number; bar: boolea
     >
       {formatWeight(weight)}
     </div>
-  );
-}
-
-/** "Habis" bila stok 0, "Sisa N" bila ≤ 5; tidak tampil bila stok tidak dilacak/masih banyak. */
-function StockLabel({ stock }: { stock?: number | null }) {
-  if (stock === null || stock === undefined || stock > 5) return null;
-  return stock === 0 ? (
-    <span className="block text-[11px] font-semibold text-red-600">Habis</span>
-  ) : (
-    <span className="block text-[11px] font-semibold text-amber-600">Sisa {stock}</span>
   );
 }
 
@@ -217,13 +207,10 @@ export default function ProductTable({ initialItems }: { initialItems?: LandingP
                             title={`Detail & beli ${brandName} ${row.productName} ${row.typeName}`}
                             className="group/cell inline-flex rounded-xl px-3 py-1.5 transition hover:bg-brand-gold/10"
                           >
-                            <span className={`font-semibold tabular-nums underline decoration-2 underline-offset-4 group-hover/cell:text-brand-deep group-hover/cell:decoration-brand-gold ${
-                              cell.stock === 0 ? "text-gray-400 decoration-gray-300" : "text-gray-900 decoration-brand-gold/40"
-                            }`}>
+                            <span className={"font-semibold tabular-nums underline decoration-2 underline-offset-4 text-gray-900 decoration-brand-gold/40 group-hover/cell:text-brand-deep group-hover/cell:decoration-brand-gold"}>
                               {formatRupiah(cell.harga_beli)}
                             </span>
                           </Link>
-                          <StockLabel stock={cell.stock} />
                           </>
                         ) : (
                           <span className="text-gray-300">—</span>
@@ -258,8 +245,7 @@ export default function ProductTable({ initialItems }: { initialItems?: LandingP
                     <>
                       <span className="text-sm font-medium text-gray-700">{brandName}</span>
                       <span className="flex items-center gap-2">
-                        <StockLabel stock={cell.stock} />
-                        <span className={`text-sm font-semibold tabular-nums ${cell.stock === 0 ? "text-gray-400" : "text-gray-900"}`}>{formatRupiah(cell.harga_beli)}</span>
+                        <span className="text-sm font-semibold tabular-nums text-gray-900">{formatRupiah(cell.harga_beli)}</span>
                         <ChevronRight size={16} className="text-gray-400" aria-hidden="true" />
                       </span>
                     </>

@@ -102,7 +102,11 @@ export async function POST(req: NextRequest) {
       if (!row) throw new BusinessError("Harga tidak ditemukan untuk kombinasi produk dan brand ini", 404);
       if (!(Number(row.harga_beli) > 0)) throw new BusinessError("Harga produk ini belum tersedia. Hubungi admin.", 409);
       if (row.stock !== null && row.stock < quantity) {
-        throw new BusinessError(row.stock === 0 ? "Stok produk ini sedang habis" : `Stok tidak cukup (tersisa ${row.stock})`);
+        throw new BusinessError(
+          row.stock === 0
+            ? "Maaf, stok produk ini sedang kosong. Silakan hubungi kami via WhatsApp untuk pemesanan atau ketersediaan berikutnya."
+            : "Jumlah yang dipesan melebihi stok yang tersedia saat ini. Kurangi jumlah atau hubungi kami via WhatsApp.",
+        );
       }
 
       const totalHarga = row.harga_beli * quantity;

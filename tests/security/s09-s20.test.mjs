@@ -127,21 +127,37 @@ describe("S-12 · pesanan transfer online hanya bisa diselesaikan admin", () => 
   });
 });
 
-describe("S-13 · jumlah stok persis tidak dibuka ke publik", () => {
+describe("S-13 · jumlah stok tidak dibuka ke publik", () => {
   test("/api/prices & halaman produk tidak memuat stok 57", async () => {
     await db.query("UPDATE prices SET stock = 57 WHERE id = $1", [price.id]);
     const items = await (await fetch(`${BASE}/api/prices`)).json();
     const it = items.find((x) => x.id === price.id);
-    assert.ok(it.stock === null || it.stock <= 20, `stok publik seharusnya dibatasi, dapat ${it.stock}`);
+    assert.equal(it.stock, null, `jumlah stok tidak boleh dikirim ke publik, dapat ${it.stock}`);
     const html = await (await fetch(BASE + it.href)).text();
     assert.ok(!/stock\\?"\s*:\s*57\b/.test(html), "halaman produk tidak boleh memuat stok persis");
   });
 
-  test("regresi: stok habis & sisa sedikit tetap terlihat persis", async () => {
-    for (const n of [0, 3]) {
+  test("sisa sedikit tidak terlihat; hanya stok kosong (0) yang ditandai", async () => {
+    for (const [n, expected] of [[3, null], [1, null], [0, 0]]) {
       await db.query("UPDATE prices SET stock = $2 WHERE id = $1", [price.id, n]);
       const it = (await (await fetch(`${BASE}/api/prices`)).json()).find((x) => x.id === price.id);
-      assert.equal(it.stock, n);
+      assert.equal(it.stock, expected, `stok ${n}`);
+    }
+    await db.query("UPDATE prices SET stock = $2 WHERE id = $1", [price.id, price.stock]);
+  });
+
+  test("memesan melebihi stok / stok kosong: pesan tanpa angka stok", async () => {
+    for (const [n, qty, re] of [[2, 3, /melebihi stok/], [0, 1, /sedang kosong/]]) {
+      await db.query("UPDATE prices SET stock = $2 WHERE id = $1", [price.id, n]);
+      const r = await fetch(`${BASE}/api/orders`, {
+        method: "POST", headers: { "Content-Type": "application/json", "X-Real-IP": `s13-${n}-${RUN}` },
+        body: JSON.stringify({ variant_id: price.variant_id, brand_id: price.brand_id, quantity: qty, buyer_name: "Uji S13",
+          buyer_phone: "081234567890", delivery_method: "pickup", payment_method: "cod" }),
+      });
+      const j = await r.json();
+      assert.equal(r.status, 409);
+      assert.match(j.error, re);
+      assert.ok(!/\d/.test(j.error), `pesan tidak boleh memuat angka stok: ${j.error}`);
     }
     await db.query("UPDATE prices SET stock = $2 WHERE id = $1", [price.id, price.stock]);
   });
