@@ -42,8 +42,13 @@ export interface CatalogEntry {
   purity: string;
   harga_beli: number;
   harga_buyback: number;
-  /** null = stok tidak dilacak (tidak dibatasi) */
+  /** 0 = stok kosong; null = tersedia / tidak dilacak (jumlah tidak dibuka ke publik) */
   stock: number | null;
+  /** false = stok kosong dan admin memilih tidak ditampilkan: tidak masuk daftar publik
+   *  (tabel harga, kategori, brand, sitemap), tetapi halaman detailnya tetap bisa dibuka. */
+  listed: boolean;
+  /** stok kosong tetapi masih boleh dipesan inden (batas inden admin bukan 0). Kuota sisa dicek server. */
+  preorder: boolean;
   /** gambar/deskripsi khusus brand, jatuh ke milik varian bila kosong */
   image_url: string | null;
   description: string | null;
@@ -73,10 +78,10 @@ function uniqueSlugs<T extends { id: string; base: string; suffix: string }>(ite
 /** Satu query untuk seluruh katalog (kecil). cache() → sekali per request. */
 export const getCatalog = cache(async (): Promise<CatalogEntry[]> => {
   await expireStaleOrders(); // stok yang ditahan pesanan kedaluwarsa dilepas sebelum ditampilkan
-  const rows = await query<Omit<CatalogEntry, "brandSlug" | "variantSlug" | "href">>(
+  const rows = await query<Omit<CatalogEntry, "brandSlug" | "variantSlug" | "href" | "listed" | "preorder"> & { show_when_empty: boolean; backorder_limit: number | null }>(
     `SELECT pr.id AS price_id, b.id AS brand_id, b.name AS brand_name,
             v.id AS variant_id, p.name AS product_name, v.type_name, v.weight, v.purity,
-            pr.harga_beli, pr.harga_buyback, pr.stock,
+            pr.harga_beli, pr.harga_buyback, pr.stock, pr.show_when_empty, pr.backorder_limit,
             COALESCE(pr.image_url, v.image_url) AS image_url,
             COALESCE(pr.description, v.description) AS description,
             v.image_url AS variant_image_url, pr.updated_at
@@ -98,12 +103,14 @@ export const getCatalog = cache(async (): Promise<CatalogEntry[]> => {
     })),
   );
 
-  return rows.map((r) => {
+  return rows.map(({ show_when_empty, backorder_limit, ...r }) => {
     const brandSlug = brandSlugs.get(r.brand_id)!;
     const variantSlug = variantSlugs.get(r.variant_id)!;
     return {
       ...r,
       stock: publicStock(r.stock),
+      listed: !(r.stock === 0 && !show_when_empty),
+      preorder: r.stock === 0 && backorder_limit !== 0,
       updated_at: new Date(r.updated_at).toISOString(),
       brandSlug,
       variantSlug,
@@ -111,6 +118,9 @@ export const getCatalog = cache(async (): Promise<CatalogEntry[]> => {
     };
   });
 });
+
+/** Katalog untuk daftar publik: tanpa barang kosong yang disembunyikan admin. */
+export const getListedCatalog = cache(async (): Promise<CatalogEntry[]> => (await getCatalog()).filter((e) => e.listed));
 
 // ── Halaman brand × varian ─────────────────────────────────────────
 export interface BrandProductPageData {
@@ -129,8 +139,8 @@ export const getBrandProductPageData = cache(
     return {
       entry,
       otherBrands: catalog
-        .filter((e) => e.variant_id === entry.variant_id && e.brand_id !== entry.brand_id),
-      sameBrand: catalog.filter((e) => e.brand_id === entry.brand_id && e.variant_id !== entry.variant_id),
+        .filter((e) => e.listed && e.variant_id === entry.variant_id && e.brand_id !== entry.brand_id),
+      sameBrand: catalog.filter((e) => e.listed && e.brand_id === entry.brand_id && e.variant_id !== entry.variant_id),
     };
   },
 );
@@ -207,6 +217,6 @@ export const getVariantPageData = cache(async (id: string): Promise<VariantPageD
     getCatalog(),
   ]);
 
-  const hrefByPrice = new Map(catalog.map((e) => [e.price_id, e.href]));
-  return { variant, prices: prices.map((p) => ({ ...p, href: hrefByPrice.get(p.id) })), siblings };
+  const listed = new Map(catalog.filter((e) => e.listed).map((e) => [e.price_id, e.href]));
+  return { variant, prices: prices.filter((p) => listed.has(p.id)).map((p) => ({ ...p, href: listed.get(p.id) })), siblings };
 });

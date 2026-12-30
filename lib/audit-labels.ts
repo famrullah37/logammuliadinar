@@ -16,8 +16,10 @@ const LABELS: Record<string, string> = {
   logout: "Keluar",
   "auth.password_changed": "Ganti password",
   "auth.password_change_failed": "Ganti password gagal",
+  "auth.reauth_failed": "Konfirmasi password gagal",
   "user.create": "Tambah pengguna",
   "user.update": "Ubah pengguna",
+  "user.cli_admin": "Admin dibuat/dipulihkan lewat skrip",
   "prices.confirm": "Harga tetap hari ini",
   "prices.daily_update": "Ubah harga harian",
   "cash.create": "Catat kas manual",
@@ -26,11 +28,14 @@ const LABELS: Record<string, string> = {
   "stock.set": "Set stok (opname)",
   "stock.adjust": "Koreksi stok",
   "stock.untrack": "Berhenti melacak stok",
+  "stock.visibility": "Atur tampil saat stok kosong",
+  "stock.backorder_limit": "Atur batas inden",
   "zakat.payout": "Bayar zakat (ta'jil)",
   "zakat.haul": "Bayar zakat haul",
   "order.status": "Ubah status pesanan",
   "order.ongkir": "Isi ongkir",
   "order.auto_cancel": "Pesanan batal otomatis",
+  "order.proof_uploaded": "Pembeli unggah bukti transfer",
   "buyback.status": "Ubah status buyback",
   "store.sale": "Penjualan toko",
   "store.buyback": "Buyback toko",
@@ -49,7 +54,7 @@ export function isRiskyAction(action: string): boolean {
     action.startsWith("bank_accounts.") ||
     action.startsWith("user.") ||
     action.endsWith(".delete") ||
-    ["login.failed", "login.disabled", "auth.password_change_failed", "store.buyback",
+    ["login.failed", "login.disabled", "auth.password_change_failed", "auth.reauth_failed", "store.buyback",
       "stock.set", "stock.adjust", "stock.untrack"].includes(action)
   );
 }

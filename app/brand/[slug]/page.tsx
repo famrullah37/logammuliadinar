@@ -6,7 +6,7 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import PriceMatrix from "@/components/seo/PriceMatrix";
 import Faq, { faqJsonLd, type FaqItem } from "@/components/seo/Faq";
-import { brandHref, categoryHref, getCatalog, type CatalogEntry } from "@/lib/catalog";
+import { brandHref, categoryHref, getListedCatalog, type CatalogEntry } from "@/lib/catalog";
 import { effectiveSince, formatWib, PRICE_UPDATE_HOUR_WIB } from "@/lib/price-schedule";
 import { itemLabel } from "@/lib/product-names";
 import { BASE_URL, jsonLd, todayWib } from "@/lib/seo";
@@ -22,7 +22,7 @@ async function load(params: Props["params"]) {
   const { slug } = await params;
   let catalog: CatalogEntry[] = [];
   try {
-    catalog = await getCatalog();
+    catalog = await getListedCatalog();
   } catch (err) {
     console.error("brand: gagal memuat katalog", err);
   }

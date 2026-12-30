@@ -10,6 +10,7 @@ export const RATE_LIMITS = {
   // S-20: jendela 15 menit — admin asli tidak terkunci lama bila emailnya dicoba orang lain.
   loginEmail: { limit: 20, windowSec: 15 * 60, message: "Terlalu banyak percobaan login untuk akun ini. Coba lagi beberapa menit lagi." },
   buyback: { limit: 5, windowSec: 60 * 60, message: "Terlalu banyak pengajuan buyback dari perangkat ini. Coba lagi nanti." },
+  proof: { limit: 10, windowSec: 60 * 60, message: "Terlalu banyak unggahan dari perangkat ini. Coba lagi nanti." },
 } as const;
 
 export type RateLimitName = keyof typeof RATE_LIMITS;

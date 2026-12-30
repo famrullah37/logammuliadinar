@@ -8,6 +8,7 @@ import { audit } from "./audit";
  * stok yang ditahan dan kode unik transfer dilepas. Mencegah stok "dikunci" pesanan palsu/terlupakan.
  * - Normal: setelah 24 jam.
  * - Permintaan tinggi: bila stok produk itu sudah habis (0), setelah 60 menit, agar pembeli lain bisa membeli.
+ * Pesanan inden (stock_held = false, tidak menahan stok) tidak dibatalkan otomatis.
  * Pesanan yang sudah "Dikonfirmasi", transaksi toko, dan produk yang stoknya tidak dilacak (NULL)
  * hanya mengikuti batas normal / tidak disentuh sesuai aturan di atas.
  */
@@ -26,7 +27,7 @@ export async function expireStaleOrders(): Promise<void> {
     const rows = await query<{ id: string }>(
       `SELECT o.id FROM orders o
          LEFT JOIN prices pr ON pr.variant_id = o.variant_id AND pr.brand_id = o.brand_id
-        WHERE o.status = 'pending' AND o.channel = 'online'
+        WHERE o.status = 'pending' AND o.channel = 'online' AND o.stock_held
           AND (o.created_at < now() - make_interval(mins => $1)
                OR (pr.stock = 0 AND o.created_at < now() - make_interval(mins => $2)))
         ORDER BY o.created_at LIMIT 100`,

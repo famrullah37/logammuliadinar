@@ -8,7 +8,7 @@ const JKT_DATE = (col: string) => `(${col} AT TIME ZONE 'Asia/Jakarta')::date`;
 /** Stok dianggap menipis bila tersisa sebanyak ini atau kurang. */
 const LOW_STOCK = 3;
 const RISKY = `(a.action LIKE 'bank_accounts.%' OR a.action LIKE 'user.%' OR a.action LIKE '%.delete'
-  OR a.action IN ('login.failed','login.disabled','auth.password_change_failed','store.buyback','stock.set','stock.adjust','stock.untrack'))`;
+  OR a.action IN ('login.failed','login.disabled','auth.password_change_failed','auth.reauth_failed','store.buyback','stock.set','stock.adjust','stock.untrack'))`;
 
 // Admin & kasir: ringkasan hari ini. Nilai uang (penjualan, kas) dan log hanya untuk admin.
 export async function GET() {

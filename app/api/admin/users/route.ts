@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
   try {
     const email = parseEmail(body.email);
     const name = parseName(body.name);
-    const password = parsePassword(body.password);
+    const password = parsePassword(body.password, email);
     if (!isRole(body.role)) throw new BusinessError("Role tidak valid", 400);
     const row = await queryOne(
       `INSERT INTO admin_users (email, name, role, password_hash) VALUES ($1, $2, $3, $4)

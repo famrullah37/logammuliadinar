@@ -52,7 +52,14 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_APP_COMMIT: APP_COMMIT,
   },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // File bukti transfer dari publik: tanpa skrip sama sekali (aturan terakhir menimpa CSP umum di atas).
+      {
+        source: "/api/admin/proofs/:id",
+        headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox" }],
+      },
+    ];
   },
 };
 

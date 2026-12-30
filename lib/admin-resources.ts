@@ -12,6 +12,8 @@ type Field =
 interface Resource {
   table: string;
   fields: Field[];
+  /** A-03: perubahan wajib konfirmasi password (body.confirm_password) */
+  confirmPassword?: boolean;
 }
 
 // Whitelist tabel & kolom yang boleh diubah lewat /api/admin/[resource].
@@ -43,6 +45,7 @@ export const RESOURCES: Record<string, Resource> = {
   // Rekening tujuan transfer toko (tampil ke pembeli).
   bank_accounts: {
     table: "bank_accounts",
+    confirmPassword: true,
     fields: [
       { name: "bank", kind: "text", maxLength: 50 },
       { name: "account_number", kind: "text", maxLength: 30 },

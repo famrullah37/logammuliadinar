@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
   }
   if (sp.get("risky") === "1") {
     where.push(`(a.action LIKE 'bank_accounts.%' OR a.action LIKE 'user.%' OR a.action LIKE '%.delete'
-                 OR a.action IN ('login.failed','login.disabled','auth.password_change_failed','store.buyback',
+                 OR a.action IN ('login.failed','login.disabled','auth.password_change_failed','auth.reauth_failed','store.buyback',
                                  'stock.set','stock.adjust','stock.untrack'))`);
   }
   const before = sp.get("before");

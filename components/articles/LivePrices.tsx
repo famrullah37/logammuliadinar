@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getCatalog, type CatalogEntry } from "@/lib/catalog";
+import { getListedCatalog, type CatalogEntry } from "@/lib/catalog";
 
 // Komponen server untuk artikel: harga diambil dari database saat halaman dibuka.
 
@@ -10,7 +10,7 @@ export const gram = (w: number) => `${w.toLocaleString("id-ID", { maximumFractio
 
 export async function loadCatalog(): Promise<CatalogEntry[]> {
   try {
-    return await getCatalog();
+    return await getListedCatalog();
   } catch (err) {
     console.error("artikel: gagal memuat harga", err);
     return [];

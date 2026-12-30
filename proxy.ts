@@ -7,6 +7,8 @@ import {
 const RENEW_AFTER_MS = 60 * 1000;
 
 const MAX_BODY_BYTES = 64 * 1024; // semua payload API kita kecil (form JSON)
+/** Pengecualian: unggah bukti transfer (file maks. 2 MB + data form). */
+const UPLOAD_MAX_BYTES: Record<string, number> = { "/api/orders/proof": 2 * 1024 * 1024 + 64 * 1024 };
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 /** Endpoint yang dipanggil berkala tanpa aksi pengguna. */
 const BACKGROUND_POLL = new Set(["/api/admin/orders/pending-count"]);
@@ -33,7 +35,7 @@ export function proxy(request: NextRequest) {
       return NextResponse.json({ error: "Content-Length wajib" }, { status: 411 });
     }
     const length = Number(lengthHeader ?? 0);
-    if (!Number.isFinite(length) || length > MAX_BODY_BYTES) {
+    if (!Number.isFinite(length) || length > (UPLOAD_MAX_BYTES[pathname] ?? MAX_BODY_BYTES)) {
       return NextResponse.json({ error: "Data terlalu besar" }, { status: 413 });
     }
     // Endpoint yang memakai cookie sesi: tolak bila dipanggil dari situs lain.

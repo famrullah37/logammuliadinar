@@ -5,6 +5,8 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import type { Order } from "@/lib/types";
+import { recallOrderPhone } from "@/lib/order-phone";
+import ProofUpload from "@/components/ProofUpload";
 
 const formatRupiah = (v: number) => `Rp ${v.toLocaleString("id-ID")}`;
 
@@ -22,7 +24,8 @@ function TransferAmount({ amount }: { amount: number }) {
 function SuksesContent() {
   const searchParams = useSearchParams();
   const orderNumber = searchParams.get("no") ?? "";
-  const phone = searchParams.get("phone") ?? "";
+  // A-06: HP dari sessionStorage (diisi checkout); ?phone= hanya untuk tautan lama.
+  const [phone] = useState(() => searchParams.get("phone") || (orderNumber ? recallOrderPhone(orderNumber) : ""));
   const [order, setOrder] = useState<Order | null>(null);
   // S-21: isi halaman hanya ditampilkan untuk pesanan yang terverifikasi (nomor + HP), bukan teks dari URL.
   const [checked, setChecked] = useState(false);
@@ -152,6 +155,11 @@ function SuksesContent() {
           </div>
         )}
 
+        {/* Bukti transfer */}
+        {isTransfer && (order.status === "pending" || order.status === "confirmed") && (
+          <ProofUpload orderNumber={order.order_number} phone={phone} initialCount={order.proof_count ?? 0} />
+        )}
+
         {/* Info pembayaran */}
         <div className="bg-white rounded-2xl border border-[#908974]/30 shadow-sm p-5 text-left space-y-2">
           <p className="text-sm font-semibold text-gray-700">Langkah selanjutnya:</p>
@@ -160,7 +168,7 @@ function SuksesContent() {
             {awaitingOngkir ? (
               <li>Tunggu konfirmasi ongkos kirim dan total akhir dari admin</li>
             ) : isTransfer ? (
-              <li>Transfer sesuai nominal di atas, termasuk 3 digit kode unik</li>
+              <li>Transfer sesuai nominal di atas, termasuk 3 digit kode unik, lalu unggah bukti transfer</li>
             ) : (
               <li>Lakukan pembayaran sesuai instruksi dari admin</li>
             )}
@@ -172,7 +180,7 @@ function SuksesContent() {
         <div className="flex flex-col gap-3">
           {orderNumber && (
             <Link
-              href={`/pesanan?no=${encodeURIComponent(orderNumber)}&phone=${encodeURIComponent(phone)}`}
+              href={`/pesanan?no=${encodeURIComponent(orderNumber)}`}
               className="w-full bg-[#1c424f] hover:bg-[#15323c] text-white font-semibold py-3 rounded-xl transition text-center"
             >
               Cek Status Pesanan

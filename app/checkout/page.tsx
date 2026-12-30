@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import type { CreateOrderPayload, DeliveryMethod, PaymentMethod } from "@/lib/types";
+import { rememberOrderPhone } from "@/lib/order-phone";
 
 interface CheckoutSummary {
   productName: string;
@@ -111,7 +112,8 @@ function CheckoutContent() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Gagal membuat pesanan");
 
-      router.push(`/checkout/sukses?no=${json.order.order_number}&phone=${encodeURIComponent(form.buyer_phone)}`);
+      rememberOrderPhone(json.order.order_number, form.buyer_phone);
+      router.push(`/checkout/sukses?no=${encodeURIComponent(json.order.order_number)}`);
     } catch (err) {
       alert(err instanceof Error ? err.message : "Terjadi kesalahan, coba lagi");
     } finally {
@@ -277,7 +279,7 @@ function CheckoutContent() {
             )}
             {form.payment_method === "transfer" && (
               <p className="text-xs text-center text-[#b87f2d]">
-                Untuk transfer, 3 digit kode unik (500–999) ditambahkan ke total agar pembayaran mudah dicocokkan.
+                Untuk transfer, 3 digit kode unik (biasanya 3 angka terakhir nomor WhatsApp Anda) ditambahkan ke total agar pembayaran mudah dicocokkan.
               </p>
             )}
             <p className="text-xs text-center text-gray-400">

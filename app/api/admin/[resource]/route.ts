@@ -3,6 +3,7 @@ import { queryOne } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { dbErrorResponse, getResource, parseBody } from "@/lib/admin-resources";
 import { audit } from "@/lib/audit";
+import { requirePasswordConfirm } from "@/lib/reauth";
 
 // Admin: tambah brand / produk / varian / harga.
 export async function POST(req: NextRequest, { params }: { params: Promise<{ resource: string }> }) {
@@ -12,7 +13,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ res
   const resource = getResource((await params).resource);
   if (!resource) return NextResponse.json({ error: "Tidak ditemukan" }, { status: 404 });
 
-  const parsed = parseBody(resource, await req.json().catch(() => ({})));
+  const body = await req.json().catch(() => ({}));
+  if (resource.confirmPassword) {
+    const denied = await requirePasswordConfirm(req, body?.confirm_password, `${resource.table}.create`);
+    if (denied) return denied;
+  }
+  const parsed = parseBody(resource, body);
   if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
 
   const placeholders = parsed.values.map((_, i) => `$${i + 1}`).join(", ");

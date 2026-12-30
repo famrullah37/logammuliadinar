@@ -100,6 +100,7 @@ export default function AdminOrdersPage() {
         ? { ...o, status: res.status, invoice_number: res.receipt_number, receipt_token: res.receipt_token }
         : o));
       notifyOrdersChanged();
+      setReloadKey((k) => k + 1); // status stok (inden) bisa berubah
       toast.success(status === "completed" && res.receipt_number
         ? `Pesanan selesai — nota ${res.receipt_number} terbit`
         : "Status pesanan diperbarui");
@@ -193,8 +194,17 @@ export default function AdminOrdersPage() {
                         </p>
                       )}
                     </div>
-                    <span className={`text-xs font-semibold px-3 py-1.5 rounded-full ${getStatusStyle(order.status)}`}>
-                      {getStatusLabel(order.status)}
+                    <span className="flex flex-col items-end gap-1">
+                      <span className={`text-xs font-semibold px-3 py-1.5 rounded-full ${getStatusStyle(order.status)}`}>
+                        {getStatusLabel(order.status)}
+                      </span>
+                      {order.stock_held === false && order.status !== "cancelled" && (
+                        <span title="Dipesan saat stok kosong. Stok dipotong saat barang tersedia; selesai hanya bila stok cukup."
+                          className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">Inden · stok belum ada</span>
+                      )}
+                      {!!order.proofs?.length && (
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Bukti transfer ✓</span>
+                      )}
                     </span>
                   </div>
 
@@ -238,6 +248,19 @@ export default function AdminOrdersPage() {
                     <p className="text-xs text-gray-500 bg-[#f7f4ed] rounded-lg px-3 py-2 mb-4">
                       Catatan: {order.notes}
                     </p>
+                  )}
+
+                  {!!order.proofs?.length && (
+                    <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs">
+                      <span className="font-semibold text-emerald-800">Bukti transfer dari pembeli:</span>
+                      {order.proofs.map((p, i) => (
+                        <a key={p.id} href={`/api/admin/proofs/${p.id}`} target="_blank" rel="noopener noreferrer"
+                          className="rounded-md bg-white px-2 py-1 font-semibold text-[#1c424f] ring-1 ring-emerald-200 hover:bg-emerald-100">
+                          {p.content_type === "application/pdf" ? "PDF" : "Foto"} {i + 1} · {new Date(p.uploaded_at).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                        </a>
+                      ))}
+                      <span className="text-emerald-700">Cocokkan dengan mutasi rekening sebelum menyelesaikan pesanan.</span>
+                    </div>
                   )}
 
                   {/* Update status */}

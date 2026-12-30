@@ -13,14 +13,19 @@ export default function PurchasePanel({
   variantId,
   prices,
   stock = null,
+  preorder = false,
 }: {
   variantId: string;
   prices: VariantPrice[];
   /** 0 = stok kosong; null = tersedia/tidak dilacak. Jumlah stok tidak dikirim ke publik. */
   stock?: number | null;
+  /** stok kosong tetapi boleh dipesan inden */
+  preorder?: boolean;
 }) {
   const maxQty = MAX_QTY;
-  const soldOut = stock === 0;
+  // Stok kosong hanya menghalangi bila admin melarang pesanan melebihi stok (batas = 0).
+  // Selain itu barang dianggap tersedia: pembeli tidak melihat info stok apa pun.
+  const soldOut = stock === 0 && !preorder;
   // Stok tidak ditampilkan; pemberitahuan stok kosong baru muncul saat pembeli menekan tombol beli.
   const [soldOutNotice, setSoldOutNotice] = useState(false);
   const router = useRouter();

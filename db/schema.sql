@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS orders (
   notes                text,
   status               text NOT NULL DEFAULT 'pending'
                        CHECK (status IN ('pending', 'confirmed', 'completed', 'cancelled')),
-  kode_unik            integer CHECK (kode_unik BETWEEN 500 AND 999),  -- hanya transfer
+  kode_unik            integer CHECK (kode_unik BETWEEN 100 AND 999),  -- hanya transfer
   total_transfer       numeric,       -- total_harga + kode_unik (yang harus ditransfer)
   invoice_number       text UNIQUE,   -- nota, terbit otomatis saat status completed
   receipt_token        text UNIQUE,   -- token acak untuk link nota /nota/<token>
@@ -70,9 +70,9 @@ CREATE TABLE IF NOT EXISTS orders (
   created_at           timestamptz NOT NULL DEFAULT now()
 );
 CREATE SEQUENCE IF NOT EXISTS invoice_seq;
--- Dua transfer yang masih menunggu pembayaran tidak boleh punya kode unik sama.
-CREATE UNIQUE INDEX IF NOT EXISTS orders_pending_kode_unik_uq
-  ON orders (kode_unik) WHERE status = 'pending' AND kode_unik IS NOT NULL;
+-- Dua transfer menunggu dengan total harga sama tidak boleh punya kode unik sama (lihat migrasi 018).
+CREATE UNIQUE INDEX IF NOT EXISTS orders_pending_total_kode_uq
+  ON orders (total_harga, kode_unik) WHERE status = 'pending' AND kode_unik IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS orders_status_created_idx ON orders (status, created_at DESC);
 CREATE INDEX IF NOT EXISTS product_variants_product_idx ON product_variants (product_id);
@@ -328,3 +328,39 @@ CREATE TABLE IF NOT EXISTS store_idempotency (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS store_idempotency_created_idx ON store_idempotency (created_at);
+
+-- Barang kosong tampil / disembunyikan di halaman publik (per baris harga).
+ALTER TABLE prices ADD COLUMN IF NOT EXISTS show_when_empty boolean NOT NULL DEFAULT true;
+
+-- Kode unik transfer (30 Des 2026): rentang 100–999 (sebelumnya 500–999), diutamakan 3 digit
+-- terakhir nomor HP pembeli. Kode cukup unik per total harga barang di antara pesanan "Menunggu":
+-- transfer hanya tertukar bila nominalnya sama persis. Kapasitas antrean jauh lebih besar (A-05).
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_kode_unik_check;
+ALTER TABLE orders ADD CONSTRAINT orders_kode_unik_check CHECK (kode_unik BETWEEN 100 AND 999);
+DROP INDEX IF EXISTS orders_pending_kode_unik_uq;
+CREATE UNIQUE INDEX IF NOT EXISTS orders_pending_total_kode_uq
+  ON orders (total_harga, kode_unik) WHERE status = 'pending' AND kode_unik IS NOT NULL;
+
+-- Bukti transfer yang diunggah pembeli (30 Des 2026). File disimpan di database (ikut backup pg_dump,
+-- tidak ada folder publik). Hanya admin/kasir yang bisa melihat; pembeli mengunggah dengan nomor pesanan + HP.
+
+CREATE TABLE IF NOT EXISTS payment_proofs (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id     uuid NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  content_type text NOT NULL CHECK (content_type IN ('image/jpeg', 'image/png', 'image/webp', 'application/pdf')),
+  size         integer NOT NULL CHECK (size > 0 AND size <= 2097152),
+  sha256       text NOT NULL,
+  data         bytea NOT NULL,
+  ip           text,
+  uploaded_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS payment_proofs_order_idx ON payment_proofs (order_id, uploaded_at);
+
+-- Pesanan inden (30 Des 2026): pembeli online boleh memesan barang yang stoknya kosong.
+-- stock_held = stok sudah dipotong untuk pesanan ini. Pesanan inden dibuat dengan stock_held = false;
+-- stok dipotong saat barang tersedia (dikonfirmasi bila stok cukup, wajib saat diselesaikan).
+-- Pesanan inden tidak dibatalkan otomatis.
+
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS stock_held boolean NOT NULL DEFAULT true;
+-- Batas inden per barang (keping yang boleh dipesan melebihi stok): NULL = tanpa batas, 0 = inden tidak boleh.
+ALTER TABLE prices ADD COLUMN IF NOT EXISTS backorder_limit integer CHECK (backorder_limit >= 0);

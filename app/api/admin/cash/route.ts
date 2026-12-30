@@ -53,7 +53,8 @@ export async function POST(req: NextRequest) {
   };
   const direction = body.direction === "in" || body.direction === "out" ? body.direction : null;
   if (!direction) return NextResponse.json({ error: "Jenis kas tidak valid" }, { status: 400 });
-  if (!body.category || !(body.category in MANUAL_CASH_CATEGORIES[direction])) {
+  // A-09: hasOwn, bukan `in` (nama properti bawaan seperti "constructor" tidak boleh lolos).
+  if (typeof body.category !== "string" || !Object.hasOwn(MANUAL_CASH_CATEGORIES[direction], body.category)) {
     return NextResponse.json({ error: "Kategori tidak valid" }, { status: 400 });
   }
   const amount = Number(body.amount);

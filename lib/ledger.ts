@@ -11,8 +11,8 @@ interface PriceStockRow {
 
 /** Kunci baris harga (brand × varian) untuk perubahan stok yang aman dari balapan. */
 export async function lockPriceRow(tx: Tx, variantId: string, brandId: string) {
-  return tx.queryOne<PriceStockRow & { harga_beli: number; harga_buyback: number }>(
-    "SELECT id, stock, harga_beli, harga_buyback FROM prices WHERE variant_id = $1 AND brand_id = $2 FOR UPDATE",
+  return tx.queryOne<PriceStockRow & { harga_beli: number; harga_buyback: number; backorder_limit: number | null }>(
+    "SELECT id, stock, harga_beli, harga_buyback, backorder_limit FROM prices WHERE variant_id = $1 AND brand_id = $2 FOR UPDATE",
     [variantId, brandId],
   );
 }

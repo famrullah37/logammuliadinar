@@ -4,7 +4,11 @@ import { requireStaff } from "@/lib/auth";
 import { expireStaleOrders } from "@/lib/order-expiry";
 import { actorColumns, ORDER_SELECT } from "@/lib/queries";
 
-const SELECT = ORDER_SELECT.replace("SELECT o.*,", `SELECT o.*, ${actorColumns("o")},`);
+// Bukti transfer: hanya metadata (id, jenis, ukuran, waktu), file diambil lewat /api/admin/proofs/[id].
+const PROOFS = `(SELECT COALESCE(json_agg(json_build_object('id', p.id, 'content_type', p.content_type, 'size', p.size,
+                   'uploaded_at', p.uploaded_at) ORDER BY p.uploaded_at), '[]'::json)
+                   FROM payment_proofs p WHERE p.order_id = o.id) AS proofs`;
+const SELECT = ORDER_SELECT.replace("SELECT o.*,", `SELECT o.*, ${actorColumns("o")}, ${PROOFS},`);
 
 const STATUSES = ["pending", "confirmed", "completed", "cancelled"];
 

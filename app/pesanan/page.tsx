@@ -6,6 +6,8 @@ import Link from "next/link";
 import { api, ApiError } from "@/lib/api";
 import type { Order } from "@/lib/types";
 import { paymentLabel } from "@/lib/labels";
+import { recallOrderPhone } from "@/lib/order-phone";
+import ProofUpload from "@/components/ProofUpload";
 
 const formatRupiah = (v: number) => `Rp ${v.toLocaleString("id-ID")}`;
 
@@ -19,7 +21,11 @@ const STATUS_LABEL: Record<string, { label: string; color: string }> = {
 function PesananContent() {
   const searchParams = useSearchParams();
   const [orderNumber, setOrderNumber] = useState(searchParams.get("no") ?? "");
-  const [phone, setPhone] = useState(searchParams.get("phone") ?? "");
+  // A-06: HP diisi dari sessionStorage (pesanan dari tab ini); ?phone= hanya untuk tautan lama.
+  const [phone, setPhone] = useState(() => {
+    const no = searchParams.get("no");
+    return searchParams.get("phone") || (no ? recallOrderPhone(no) : "");
+  });
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -147,6 +153,10 @@ function PesananContent() {
                 <p className="text-gray-500 text-xs mb-1">Catatan</p>
                 <p className="text-gray-800">{order.notes}</p>
               </div>
+            )}
+
+            {order.payment_method === "transfer" && order.kode_unik && (order.status === "pending" || order.status === "confirmed") && (
+              <ProofUpload orderNumber={order.order_number} phone={phone} initialCount={order.proof_count ?? 0} />
             )}
 
             {order.invoice_number && order.receipt_token && (

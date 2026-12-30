@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { brandHref, categoryHref, getCatalog } from "@/lib/catalog";
+import { brandHref, categoryHref, getListedCatalog } from "@/lib/catalog";
 import { BASE_URL } from "@/lib/seo";
 import { ARTICLES } from "@/lib/articles";
 
@@ -22,7 +22,7 @@ const absolute = (src: string) => (src.startsWith("/") ? `${BASE_URL}${src}` : s
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   try {
-    const catalog = await getCatalog();
+    const catalog = await getListedCatalog();
     // lastmod = waktu harga terakhir diubah/dikonfirmasi (bukan "sekarang"), agar dipercaya Google.
     const latest = catalog.reduce<string | null>((m, e) => (!m || e.updated_at > m ? e.updated_at : m), null);
     const siteUpdated = latest ? new Date(latest) : undefined;

@@ -2,6 +2,7 @@ import "server-only";
 import { BusinessError, type Tx } from "./db";
 import { isValidEmail } from "./validate";
 import { ROLES, type Role } from "./auth";
+import { passwordProblem } from "./password-policy";
 
 export const USER_SELECT = "SELECT id, email, name, role, active, created_at FROM admin_users";
 
@@ -19,10 +20,10 @@ export function parseName(raw: unknown): string | null {
   return name || null;
 }
 
-export function parsePassword(raw: unknown): string {
+export function parsePassword(raw: unknown, email?: string | null): string {
   const pw = typeof raw === "string" ? raw : "";
-  if (pw.length < 8) throw new BusinessError("Password minimal 8 karakter", 400);
-  if (pw.length > 200) throw new BusinessError("Password terlalu panjang", 400);
+  const problem = passwordProblem(pw, email);
+  if (problem) throw new BusinessError(problem, 400);
   return pw;
 }
 

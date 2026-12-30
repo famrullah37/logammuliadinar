@@ -10,6 +10,10 @@ import { api, ApiError } from "@/lib/api";
 interface StockRow {
   id: string;
   stock: number | null;
+  /** barang kosong tetap tampil di website (tabel harga, kategori, brand) */
+  show_when_empty: boolean;
+  /** keping inden yang boleh dipesan melebihi stok: null = tanpa batas, 0 = tidak boleh */
+  backorder_limit: number | null;
   harga_beli: number;
   harga_buyback: number;
   brand_name: string;
@@ -177,6 +181,36 @@ export default function AdminStockPage() {
     }
   };
 
+  /** Admin: barang ini tetap tampil di website saat stoknya kosong, atau disembunyikan. */
+  const setVisibility = async (row: StockRow, show: boolean) => {
+    try {
+      await api(`/api/admin/stock/${row.id}`, { method: "PATCH", body: { mode: "visibility", show_when_empty: show } });
+      setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, show_when_empty: show } : r)));
+      toast.success(show ? "Tetap tampil di website saat stok kosong" : "Disembunyikan dari website saat stok kosong");
+    } catch (err) {
+      onError(err, "Gagal menyimpan");
+    }
+  };
+
+  /** Admin: batas inden (pesanan online saat stok kurang). Kosong = tanpa batas, 0 = tidak boleh. */
+  const setBackorderLimit = async (row: StockRow) => {
+    const input = window.prompt(
+      `Pesanan online melebihi stok — ${row.brand_name} ${row.product_name} ${row.type_name}\n\n` +
+        "Berapa keping boleh dipesan melebihi stok?\n- Kosongkan = boleh tanpa batas (stok tidak membatasi)\n- 0 = dibatasi sesuai stok (stok kosong → tidak bisa dipesan)\n- Contoh 10: stok 100 → penjualan online berhenti di 110",
+      row.backorder_limit === null ? "" : String(row.backorder_limit),
+    );
+    if (input === null) return;
+    const value = input.trim() === "" ? null : Number(input.trim());
+    if (value !== null && (!Number.isInteger(value) || value < 0)) { toast.error("Isi bilangan bulat ≥ 0, atau kosongkan"); return; }
+    try {
+      await api(`/api/admin/stock/${row.id}`, { method: "PATCH", body: { mode: "backorder", backorder_limit: value } });
+      setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, backorder_limit: value } : r)));
+      toast.success(value === null ? "Pesanan tidak dibatasi stok" : value === 0 ? "Pesanan dibatasi sesuai stok" : `Boleh melebihi stok maks. ${value} keping`);
+    } catch (err) {
+      onError(err, "Gagal menyimpan");
+    }
+  };
+
   const showHistory = async (row: StockRow) => {
     if (history?.id === row.id) { setHistory(null); return; }
     try {
@@ -198,6 +232,13 @@ export default function AdminStockPage() {
       <AdminNav />
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+        {isAdmin && (
+          <p className="rounded-xl border border-[#908974]/30 bg-white px-4 py-3 text-xs text-gray-600">
+            <span className="font-semibold text-emerald-700">+ Masuk dari pusat</span> = toko membeli barang → stok bertambah <span className="font-semibold">dan kas keluar tercatat</span>.{" "}
+            <span className="font-semibold text-[#1c424f]">Lacak stok / Set</span> dan <span className="font-semibold text-[#b87f2d]">± Sesuaikan</span> = mencatat jumlah stok <span className="font-semibold">tanpa transaksi kas</span> (stok awal, opname, koreksi).
+            Stok tidak pernah ditampilkan ke pembeli.
+          </p>
+        )}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           {[
             ["Stok dinar", `${formatNum(dinarGram / GRAM_PER_DINAR, 4)} dinar`,
@@ -314,7 +355,12 @@ export default function AdminStockPage() {
                         {r.stock === null ? (
                           <span className="text-gray-400">tidak dilacak</span>
                         ) : r.stock === 0 ? (
-                          <span className="rounded-full bg-red-100 px-2.5 py-1 text-xs font-semibold text-red-700">Habis</span>
+                          <>
+                            <span className="rounded-full bg-red-100 px-2.5 py-1 text-xs font-semibold text-red-700">Habis</span>
+                            <span className={`mt-1 block text-xs ${r.show_when_empty ? "text-gray-500" : "font-semibold text-amber-700"}`}>
+                              {r.show_when_empty ? "tampil di website" : "disembunyikan dari website"}
+                            </span>
+                          </>
                         ) : (
                           <>
                             <span className={`font-bold ${r.stock <= 5 ? "text-amber-600" : "text-gray-900"}`}>{r.stock} keping</span>
@@ -339,10 +385,12 @@ export default function AdminStockPage() {
                         <div className="flex flex-wrap justify-end gap-1.5">
                           {isAdmin && <>
                           <button onClick={() => setEditing({ id: r.id, mode: "purchase", value: "", unitCost: "", note: "" })}
+                            title="Toko membeli barang dari pusat: stok bertambah DAN kas keluar tercatat (Pembelian stok)"
                             className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700">
                             + Masuk dari pusat
                           </button>
                           <button onClick={() => setEditing({ id: r.id, mode: "set", value: String(r.stock ?? 0), unitCost: "", note: "" })}
+                            title="Stock opname / stok awal: tetapkan jumlah stok TANPA transaksi kas"
                             className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1c424f] text-white hover:bg-[#15323c]">
                             {r.stock === null ? "Lacak stok" : "Set"}
                           </button>
@@ -351,6 +399,7 @@ export default function AdminStockPage() {
                             <>
                               {isAdmin && (
                               <button onClick={() => setEditing({ id: r.id, mode: "adjust", value: "", unitCost: "", note: "" })}
+                                title="Koreksi stok (tambah/kurang) TANPA transaksi kas"
                                 className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#ce9233] text-white hover:bg-[#b87f2d]">
                                 ± Sesuaikan
                               </button>
@@ -364,6 +413,21 @@ export default function AdminStockPage() {
                                 title="Berhenti menghitung stok: produk bisa dipesan tanpa batas"
                                 className="px-3 py-1.5 rounded-lg text-xs font-semibold text-gray-500 hover:text-red-600">
                                 Berhenti lacak
+                              </button>
+                              )}
+                              {isAdmin && (
+                              <label className="flex cursor-pointer items-center gap-1.5 px-1 text-xs font-semibold text-gray-600"
+                                title="Bila stok habis: tetap tampil di tabel harga, kategori & brand (pembeli diberi tahu saat memesan), atau disembunyikan. Halaman detail tetap bisa dibuka.">
+                                <input type="checkbox" checked={r.show_when_empty} onChange={(e) => setVisibility(r, e.target.checked)}
+                                  className="h-3.5 w-3.5 accent-[#1c424f]" />
+                                Tampil di web saat kosong
+                              </label>
+                              )}
+                              {isAdmin && (
+                              <button onClick={() => setBackorderLimit(r)}
+                                title="Pesanan online saat stok kurang. Bawaan: boleh (stok tidak membatasi). 0 = dibatasi sesuai stok."
+                                className="px-2 py-1.5 rounded-lg text-xs font-semibold text-[#1c424f] hover:bg-[#f7f4ed]">
+                                Pesan melebihi stok: {r.backorder_limit === null ? "boleh" : r.backorder_limit === 0 ? "tidak boleh" : `maks. ${r.backorder_limit}`}
                               </button>
                               )}
                             </>

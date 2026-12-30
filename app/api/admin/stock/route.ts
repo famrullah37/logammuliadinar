@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
       });
     }
     const rows = await query(
-      `SELECT pr.id, pr.stock, pr.harga_beli, pr.harga_buyback,
+      `SELECT pr.id, pr.stock, pr.show_when_empty, pr.backorder_limit, pr.harga_beli, pr.harga_buyback,
               b.name AS brand_name, p.name AS product_name, v.type_name, v.weight,
               (SELECT max(created_at) FROM stock_movements m WHERE m.price_id = pr.id) AS last_movement,
               (SELECT COALESCE(SUM(qty_remaining * unit_cost), 0) FROM stock_lots l

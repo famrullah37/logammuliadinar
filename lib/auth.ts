@@ -61,6 +61,12 @@ export interface SessionUser {
   sessionId: string;
 }
 
+/**
+ * A-08: umur maksimum satu sesi walau terus aktif. Setelah itu wajib login ulang
+ * (batas 15 menit tanpa aktivitas tetap berlaku).
+ */
+export const SESSION_MAX_HOURS = 12;
+
 /** S-09: buat sesi baru di server untuk pengguna; mengembalikan id sesi untuk dimasukkan ke token. */
 export async function createSession(userId: string): Promise<string> {
   const sid = randomBytes(16).toString("base64url");
@@ -85,7 +91,8 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   if (!session) return null;
   const user = await queryOne<Omit<SessionUser, "sessionId"> & { password_hash: string; active: boolean; live: boolean }>(
     `SELECT u.id, u.email, u.name, u.role, u.active, u.password_hash,
-            EXISTS (SELECT 1 FROM admin_sessions s WHERE s.id = $2 AND s.user_id = u.id) AS live
+            EXISTS (SELECT 1 FROM admin_sessions s WHERE s.id = $2 AND s.user_id = u.id
+                     AND s.created_at > now() - make_interval(hours => ${SESSION_MAX_HOURS})) AS live
        FROM admin_users u WHERE u.id = $1`,
     [session.userId, session.sid],
   ).catch(() => null); // id bukan uuid / DB error → anggap tidak terautentikasi

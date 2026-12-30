@@ -4,6 +4,7 @@ import { requireAdmin } from "@/lib/auth";
 import { dbErrorResponse, getResource, parseBody } from "@/lib/admin-resources";
 import { UUID_RE } from "@/lib/queries";
 import { audit } from "@/lib/audit";
+import { requirePasswordConfirm } from "@/lib/reauth";
 
 type Ctx = { params: Promise<{ resource: string; id: string }> };
 
@@ -22,7 +23,12 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
   const target = await resolve(ctx);
   if (!target) return NextResponse.json({ error: "Tidak ditemukan" }, { status: 404 });
 
-  const parsed = parseBody(target.resource, await req.json().catch(() => ({})));
+  const body = await req.json().catch(() => ({}));
+  if (target.resource.confirmPassword) {
+    const denied = await requirePasswordConfirm(req, body?.confirm_password, `${target.resource.table}.update`);
+    if (denied) return denied;
+  }
+  const parsed = parseBody(target.resource, body);
   if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
 
   const sets = parsed.columns.map((c, i) => `${c} = $${i + 1}`).join(", ");
@@ -46,6 +52,11 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
 
   const target = await resolve(ctx);
   if (!target) return NextResponse.json({ error: "Tidak ditemukan" }, { status: 404 });
+  if (target.resource.confirmPassword) {
+    const body = await req.json().catch(() => ({}));
+    const denied = await requirePasswordConfirm(req, body?.confirm_password, `${target.resource.table}.delete`);
+    if (denied) return denied;
+  }
 
   // Baris harga yang terkait (langsung atau lewat cascade) dan masih punya stok tidak boleh ikut terhapus.
   const STOCK_GUARD: Record<string, string> = {

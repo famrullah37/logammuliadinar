@@ -80,7 +80,7 @@ export default async function BrandProductPage({ params }: Props) {
       price: e.harga_beli,
       priceCurrency: "IDR",
       itemCondition: "https://schema.org/NewCondition",
-      availability: e.stock === 0 ? "https://schema.org/OutOfStock" : "https://schema.org/InStock",
+      availability: e.stock === 0 ? (e.preorder ? "https://schema.org/BackOrder" : "https://schema.org/OutOfStock") : "https://schema.org/InStock",
       url: productUrl,
       seller: { "@type": "Organization", name: "Logam Mulia Dinar" },
       // Harga berlaku sampai jadwal update berikutnya (10.00 WIB besok).
@@ -162,6 +162,7 @@ export default async function BrandProductPage({ params }: Props) {
                 <PurchasePanel
                   variantId={e.variant_id}
                   stock={e.stock}
+                  preorder={e.preorder}
                   prices={[
                     {
                       id: e.price_id,

@@ -87,7 +87,13 @@ export interface Order {
   payment_method: PaymentMethod;
   notes?: string | null;
   status: OrderStatus;
-  /** kode unik 500-999, hanya untuk transfer */
+  /** false = pesanan inden: stok belum dipotong (barang belum tersedia) */
+  stock_held?: boolean;
+  /** bukti transfer dari pembeli (daftar admin) */
+  proofs?: { id: string; content_type: string; size: number; uploaded_at: string }[];
+  /** jumlah bukti transfer (cek pesanan publik) */
+  proof_count?: number;
+  /** kode unik 100-999, hanya untuk transfer */
   kode_unik?: number | null;
   /** total_harga + kode_unik (nominal yang harus ditransfer) */
   total_transfer?: number | null;

@@ -4,6 +4,7 @@ import { queryOne } from "@/lib/db";
 import { rateLimit } from "@/lib/rate-limit";
 import { createSessionToken, SESSION_COOKIE, sessionCookieOptions } from "@/lib/session";
 import { audit } from "@/lib/audit";
+import { passwordProblem } from "@/lib/password-policy";
 
 // Admin: ganti password sendiri. Sesi lain (perangkat lain) otomatis keluar karena sidik
 // password berubah; sesi di perangkat ini diperbarui agar tetap masuk.
@@ -19,8 +20,9 @@ export async function POST(req: NextRequest) {
   const current = body.current ?? "";
   const next = body.next ?? "";
   if (!current || !next) return NextResponse.json({ error: "Isi password lama dan password baru" }, { status: 400 });
-  if (next.length < 8) return NextResponse.json({ error: "Password baru minimal 8 karakter" }, { status: 400 });
-  if (next.length > 200 || current.length > 200) return NextResponse.json({ error: "Password terlalu panjang" }, { status: 400 });
+  if (current.length > 200) return NextResponse.json({ error: "Password terlalu panjang" }, { status: 400 });
+  const problem = passwordProblem(next, me.email);
+  if (problem) return NextResponse.json({ error: problem }, { status: 400 });
   if (next === current) return NextResponse.json({ error: "Password baru harus berbeda dari password lama" }, { status: 400 });
 
   try {

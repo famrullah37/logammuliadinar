@@ -9,7 +9,7 @@ import HowToBuy from "@/components/HowToBuy";
 import CtaSection from "@/components/CtaSection";
 import { SITE } from "@/lib/site";
 import { getLandingPrices } from "@/lib/landing";
-import { brandHref, categoryHref, getCatalog, type CatalogEntry } from "@/lib/catalog";
+import { brandHref, categoryHref, getListedCatalog, type CatalogEntry } from "@/lib/catalog";
 import { itemLabel } from "@/lib/product-names";
 import Faq, { faqJsonLd, type FaqItem } from "@/components/seo/Faq";
 import { BASE_URL, brandKeywords, CORE_KEYWORDS, jsonLd, todayWib } from "@/lib/seo";
@@ -46,7 +46,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 async function loadCatalog(): Promise<CatalogEntry[]> {
   try {
-    return await getCatalog();
+    return await getListedCatalog();
   } catch {
     return [];
   }

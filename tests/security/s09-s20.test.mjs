@@ -146,9 +146,9 @@ describe("S-13 · jumlah stok tidak dibuka ke publik", () => {
     await db.query("UPDATE prices SET stock = $2 WHERE id = $1", [price.id, price.stock]);
   });
 
-  test("memesan melebihi stok / stok kosong: pesan tanpa angka stok", async () => {
+  test("dibatasi sesuai stok (batas 0): pesan penolakan tanpa angka stok", async () => {
     for (const [n, qty, re] of [[2, 3, /melebihi stok/], [0, 1, /sedang kosong/]]) {
-      await db.query("UPDATE prices SET stock = $2 WHERE id = $1", [price.id, n]);
+      await db.query("UPDATE prices SET stock = $2, backorder_limit = 0 WHERE id = $1", [price.id, n]);
       const r = await fetch(`${BASE}/api/orders`, {
         method: "POST", headers: { "Content-Type": "application/json", "X-Real-IP": `s13-${n}-${RUN}` },
         body: JSON.stringify({ variant_id: price.variant_id, brand_id: price.brand_id, quantity: qty, buyer_name: "Uji S13",
@@ -159,7 +159,7 @@ describe("S-13 · jumlah stok tidak dibuka ke publik", () => {
       assert.match(j.error, re);
       assert.ok(!/\d/.test(j.error), `pesan tidak boleh memuat angka stok: ${j.error}`);
     }
-    await db.query("UPDATE prices SET stock = $2 WHERE id = $1", [price.id, price.stock]);
+    await db.query("UPDATE prices SET stock = $2, backorder_limit = NULL WHERE id = $1", [price.id, price.stock]);
   });
 });
 

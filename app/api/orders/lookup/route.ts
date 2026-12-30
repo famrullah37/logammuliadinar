@@ -19,7 +19,8 @@ export async function POST(req: NextRequest) {
 
   try {
     const order = await queryOne<Record<string, unknown>>(
-      `${ORDER_SELECT} WHERE o.order_number = $1 AND regexp_replace(o.buyer_phone, '\\D', '', 'g') = $2`,
+      `${ORDER_SELECT.replace("SELECT o.*,", "SELECT o.*, (SELECT count(*)::int FROM payment_proofs p WHERE p.order_id = o.id) AS proof_count,")}
+        WHERE o.order_number = $1 AND regexp_replace(o.buyer_phone, '\\D', '', 'g') = $2`,
       [orderNumber, phone],
     );
     if (!order) {

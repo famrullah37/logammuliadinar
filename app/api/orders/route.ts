@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomInt } from "node:crypto";
-import { BusinessError, PG, pgErrorCode, withTransaction, type Tx } from "@/lib/db";
+import { BusinessError, PG, pgErrorCode, queryOne, withTransaction, type Tx } from "@/lib/db";
 import { changeStock, lockPriceRow } from "@/lib/ledger";
 import { expireStaleOrders } from "@/lib/order-expiry";
 import { UUID_RE } from "@/lib/queries";
@@ -16,20 +16,27 @@ function generateOrderNumber(): string {
 const MAX_INSERT_ATTEMPTS = 8;
 /** Batas keping per pesanan online (stok ditahan sampai dibayar). Lebih dari ini lewat WhatsApp/toko. */
 const ONLINE_MAX_QTY = 20;
-const KODE_UNIK_MIN = 500;
+const KODE_UNIK_MIN = 100;
 const KODE_UNIK_MAX = 999;
+/** A-05: pesanan transfer "Menunggu" per nomor HP — satu pembeli tidak bisa menahan banyak kode unik. */
+const MAX_PENDING_TRANSFER_PER_PHONE = 3;
 
 /**
- * Kode unik transfer 500-999 yang belum dipakai pesanan transfer lain yang masih 'pending'.
- * Unique index parsial di DB tetap menjaga bila dua pesanan memilih kode sama bersamaan.
- * Mengembalikan null bila semua kode sedang terpakai.
+ * Kode unik transfer 100–999. Diutamakan 3 digit terakhir nomor HP pembeli (mudah dicocokkan admin);
+ * bila sudah dipakai pesanan "Menunggu" lain dengan total harga sama, atau di luar rentang (mis. …045),
+ * dipilih acak dari kode yang masih kosong. Kode cukup unik per total harga: transfer hanya tertukar bila
+ * nominalnya sama persis. Unique index (total_harga, kode_unik) di DB tetap menjaga saat bersamaan.
+ * Mengembalikan null bila semua kode untuk total itu sedang terpakai.
  */
-async function pickKodeUnik(tx: Tx): Promise<number | null> {
+async function pickKodeUnik(tx: Tx, totalHarga: number, phone: string): Promise<number | null> {
   const used = new Set(
     (await tx.query<{ kode_unik: number }>(
-      "SELECT kode_unik FROM orders WHERE status = 'pending' AND kode_unik IS NOT NULL",
+      "SELECT kode_unik FROM orders WHERE status = 'pending' AND kode_unik IS NOT NULL AND total_harga = $1",
+      [totalHarga],
     )).map((r) => r.kode_unik),
   );
+  const fromPhone = Number(phone.slice(-3));
+  if (fromPhone >= KODE_UNIK_MIN && fromPhone <= KODE_UNIK_MAX && !used.has(fromPhone)) return fromPhone;
   const free: number[] = [];
   for (let k = KODE_UNIK_MIN; k <= KODE_UNIK_MAX; k++) if (!used.has(k)) free.push(k);
   return free.length ? free[randomInt(0, free.length)] : null;
@@ -95,18 +102,41 @@ export async function POST(req: NextRequest) {
   // Lepas stok & kode unik dari pesanan lama yang tidak pernah dikonfirmasi.
   await expireStaleOrders();
 
+  if (payment_method === "transfer") {
+    const pending = await queryOne<{ n: number }>(
+      "SELECT count(*)::int AS n FROM orders WHERE status = 'pending' AND channel = 'online' AND payment_method = 'transfer' AND buyer_phone = $1",
+      [normalizePhone(buyer_phone)],
+    );
+    if ((pending?.n ?? 0) >= MAX_PENDING_TRANSFER_PER_PHONE) {
+      return NextResponse.json(
+        { error: "Masih ada pesanan transfer dari nomor ini yang menunggu pembayaran. Selesaikan pembayaran pesanan sebelumnya atau hubungi kami via WhatsApp." },
+        { status: 429 },
+      );
+    }
+  }
+
   try {
     const order = await withTransaction(async (tx) => {
       // Kunci baris harga: snapshot harga + cek & potong stok tanpa balapan.
       const row = await lockPriceRow(tx, variant_id, brand_id);
       if (!row) throw new BusinessError("Harga tidak ditemukan untuk kombinasi produk dan brand ini", 404);
       if (!(Number(row.harga_beli) > 0)) throw new BusinessError("Harga produk ini belum tersedia. Hubungi admin.", 409);
-      if (row.stock !== null && row.stock < quantity) {
-        throw new BusinessError(
-          row.stock === 0
-            ? "Maaf, stok produk ini sedang kosong. Silakan hubungi kami via WhatsApp untuk pemesanan atau ketersediaan berikutnya."
-            : "Jumlah yang dipesan melebihi stok yang tersedia saat ini. Kurangi jumlah atau hubungi kami via WhatsApp.",
+      // Stok kurang / kosong → pesanan inden: tetap dicatat, stok dipotong nanti saat barang tersedia.
+      // Batas inden per barang (admin, menu Stok): NULL = tanpa batas, 0 = tidak boleh, N = maks. N keping inden aktif.
+      const backorder = row.stock !== null && row.stock < quantity;
+      if (backorder && row.backorder_limit !== null) {
+        const inden = await tx.queryOne<{ n: number }>(
+          `SELECT COALESCE(SUM(quantity), 0)::int AS n FROM orders
+            WHERE variant_id = $1 AND brand_id = $2 AND NOT stock_held AND status IN ('pending', 'confirmed')`,
+          [variant_id, brand_id],
         );
+        if ((inden?.n ?? 0) + quantity > row.backorder_limit) {
+          throw new BusinessError(
+            row.stock === 0
+              ? "Maaf, stok produk ini sedang kosong dan belum bisa dipesan. Silakan hubungi kami via WhatsApp."
+              : "Jumlah yang dipesan melebihi stok yang tersedia saat ini. Kurangi jumlah atau hubungi kami via WhatsApp.",
+          );
+        }
       }
 
       const totalHarga = row.harga_beli * quantity;
@@ -130,7 +160,8 @@ export async function POST(req: NextRequest) {
       for (let attempt = 1; ; attempt++) {
         let kodeUnik: number | null = null;
         if (payment_method === "transfer") {
-          kodeUnik = await pickKodeUnik(tx);
+          // Percobaan pertama memakai ujung HP; setelah bentrok (bersamaan), acak.
+          kodeUnik = await pickKodeUnik(tx, totalHarga, attempt === 1 ? normalizePhone(buyer_phone) : "");
           if (kodeUnik === null) {
             throw new BusinessError("Antrean transfer sedang penuh. Silakan coba beberapa saat lagi atau pilih COD.", 503);
           }
@@ -142,13 +173,13 @@ export async function POST(req: NextRequest) {
                order_number, variant_id, brand_id, quantity, harga_beli, total_harga,
                buyer_name, buyer_phone, buyer_email, delivery_method,
                delivery_address, delivery_city, delivery_postal_code, payment_method, notes,
-               kode_unik, total_transfer
-             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
-             RETURNING id, order_number, total_harga, kode_unik, total_transfer, ongkir, total_bayar, payment_method, delivery_method, status`,
-            [generateOrderNumber(), ...values, kodeUnik, kodeUnik === null ? null : totalHarga + kodeUnik],
+               kode_unik, total_transfer, stock_held
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+             RETURNING id, order_number, total_harga, kode_unik, total_transfer, ongkir, total_bayar, payment_method, delivery_method, status, NOT stock_held AS backorder`,
+            [generateOrderNumber(), ...values, kodeUnik, kodeUnik === null ? null : totalHarga + kodeUnik, !backorder],
           );
           await tx.query("RELEASE SAVEPOINT insert_order");
-          await changeStock(tx, row, -quantity, "order", created!.order_number);
+          if (!backorder) await changeStock(tx, row, -quantity, "order", created!.order_number);
           return created;
         } catch (err) {
           await tx.query("ROLLBACK TO SAVEPOINT insert_order");

@@ -11,6 +11,8 @@ import { api, ApiError } from "@/lib/api";
 interface StockRow {
   id: string;
   stock: number | null;
+  /** false = barang kosong disembunyikan admin (tidak tampil untuk penjualan; buyback tetap tampil) */
+  show_when_empty?: boolean;
   harga_beli: number;
   harga_buyback: number;
   brand_name: string;
@@ -80,6 +82,8 @@ export default function StorePosPage() {
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState<Done | null>(null);
   const [account, setAccount] = useState({ bank: "", account_number: "", holder: "" });
+  // A-03: perubahan rekening tujuan transfer wajib konfirmasi password akun yang login.
+  const [accountPassword, setAccountPassword] = useState("");
 
   const onError = (err: unknown, fallback: string) => {
     if (err instanceof ApiError && err.status === 401) { router.push("/login"); return; }
@@ -115,9 +119,11 @@ export default function StorePosPage() {
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return rows.filter((r) =>
+      // Barang kosong yang disembunyikan admin tidak tampil untuk penjualan (buyback tetap bisa).
+      !(isSale && r.stock === 0 && r.show_when_empty === false) &&
       (category === "Semua" || r.product_name === category) &&
       (!q || `${r.product_name} ${r.type_name} ${r.brand_name}`.toLowerCase().includes(q)));
-  }, [rows, query, category]);
+  }, [rows, query, category, isSale]);
 
   const selected = rows.find((r) => r.id === selectedId) ?? null;
   const todayPrice = selected ? priceOf(selected) : 0;
@@ -193,9 +199,10 @@ export default function StorePosPage() {
   const addAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await api("/api/admin/bank_accounts", { method: "POST", body: account });
+      await api("/api/admin/bank_accounts", { method: "POST", body: { ...account, confirm_password: accountPassword } });
       toast.success("Rekening ditambahkan");
       setAccount({ bank: "", account_number: "", holder: "" });
+      setAccountPassword("");
       setReloadKey((k) => k + 1);
     } catch (err) {
       onError(err, "Gagal menambah rekening");
@@ -203,10 +210,13 @@ export default function StorePosPage() {
   };
 
   const removeAccount = async (a: BankAccount) => {
-    if (!a.id || !window.confirm(`Hapus rekening ${a.bank} ${a.account_number}?`)) return;
+    if (!a.id) return;
+    if (!accountPassword) { toast.error("Isi password Anda di kolom konfirmasi terlebih dahulu"); return; }
+    if (!window.confirm(`Hapus rekening ${a.bank} ${a.account_number}?`)) return;
     try {
-      await api(`/api/admin/bank_accounts/${a.id}`, { method: "DELETE" });
+      await api(`/api/admin/bank_accounts/${a.id}`, { method: "DELETE", body: { confirm_password: accountPassword } });
       toast.success("Rekening dihapus");
+      setAccountPassword("");
       setReloadKey((k) => k + 1);
     } catch (err) {
       onError(err, "Gagal menghapus rekening");
@@ -531,6 +541,12 @@ export default function StorePosPage() {
                 ))}
               </ul>
             )}
+            <label className={`${labelCls} block max-w-sm`}>
+              Password Anda (konfirmasi tambah / hapus rekening)
+              <input type="password" autoComplete="current-password" maxLength={200} value={accountPassword}
+                onChange={(e) => setAccountPassword(e.target.value)} className={inputCls} />
+              <span className="mt-1 block text-xs font-normal text-gray-500">Rekening ini tampil ke semua pembeli. Setiap perubahan tercatat di Log Aktivitas.</span>
+            </label>
             <form onSubmit={addAccount} className="grid gap-3 md:grid-cols-[1fr_1.3fr_1.5fr_auto] md:items-end">
               <label className={labelCls}>
                 Bank

@@ -64,9 +64,9 @@ export async function applyOrderStatus(tx: Tx, id: string, status: TxStatus, act
   const old = await tx.queryOne<{
     status: TxStatus; order_number: string; variant_id: string; brand_id: string;
     quantity: number; total_bayar: number; total_harga: number; delivery_method: string; ongkir: number | null;
-    channel: string; payment_method: string;
+    channel: string; payment_method: string; stock_held: boolean;
   }>(
-    "SELECT status, order_number, variant_id, brand_id, quantity, total_bayar, total_harga, delivery_method, ongkir, channel, payment_method FROM orders WHERE id = $1 FOR UPDATE",
+    "SELECT status, order_number, variant_id, brand_id, quantity, total_bayar, total_harga, delivery_method, ongkir, channel, payment_method, stock_held FROM orders WHERE id = $1 FOR UPDATE",
     [id],
   );
   if (!old) return null;
@@ -80,11 +80,26 @@ export async function applyOrderStatus(tx: Tx, id: string, status: TxStatus, act
     if (status === "completed" && old.delivery_method === "delivery" && old.ongkir === null) {
       throw new BusinessError("Isi ongkos kirim terlebih dahulu sebelum menyelesaikan pesanan (isi 0 bila gratis ongkir).");
     }
-    if (isActive(old.status) !== isActive(status)) {
-      const row = await lockPriceRow(tx, old.variant_id, old.brand_id);
-      await changeStock(tx, row, isActive(status) ? -old.quantity : old.quantity,
-        isActive(status) ? "order" : "order_cancel", old.order_number);
+    // Stok mengikuti stock_held (false = pesanan inden, stok belum dipotong):
+    // - batal: stok yang ditahan dikembalikan
+    // - selesai: stok wajib dipotong (inden ditolak bila barang belum cukup)
+    // - menunggu / dikonfirmasi: stok dipotong bila cukup; bila tidak, tetap inden
+    const row = await lockPriceRow(tx, old.variant_id, old.brand_id);
+    let held = old.stock_held;
+    if (!isActive(status) && held) {
+      await changeStock(tx, row, old.quantity, "order_cancel", old.order_number);
+      held = false;
+    } else if (isActive(status) && !held) {
+      const enough = !row || row.stock === null || row.stock >= old.quantity;
+      if (status === "completed" && !enough) {
+        throw new BusinessError("Stok belum cukup untuk pesanan inden ini. Tambahkan stok (Masuk dari pusat) terlebih dahulu.");
+      }
+      if (enough) {
+        await changeStock(tx, row, -old.quantity, "order", old.order_number);
+        held = true;
+      }
     }
+    if (held !== old.stock_held) await tx.query("UPDATE orders SET stock_held = $1 WHERE id = $2", [held, id]);
     const amount = old.total_bayar;
     if (status === "completed") {
       await addAutoCash(tx, "in", amount, "penjualan", `Penjualan ${old.order_number}`, old.order_number);
