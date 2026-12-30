@@ -167,7 +167,7 @@ export default function AdminStockPage() {
   };
 
   const untrack = async (row: StockRow) => {
-    if (!confirm(`Berhenti melacak stok ${row.brand_name} ${row.product_name} ${row.type_name}? Produk akan bisa dipesan tanpa batas.`)) return;
+    if (!confirm(`Berhenti melacak stok ${row.brand_name} ${row.product_name} ${row.type_name}?\n\n- Produk bisa dipesan tanpa batas jumlah.\n- Sisa stok & catatan modal (FIFO) baris ini dikosongkan.\n\nGunakan "Lacak stok" untuk mulai menghitung lagi.`)) return;
     try {
       await api(`/api/admin/stock/${row.id}`, { method: "PATCH", body: { mode: "untrack" } });
       setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, stock: null } : r)));
@@ -361,8 +361,9 @@ export default function AdminStockPage() {
                               </button>
                               {isAdmin && (
                               <button onClick={() => untrack(r)}
+                                title="Berhenti menghitung stok: produk bisa dipesan tanpa batas"
                                 className="px-3 py-1.5 rounded-lg text-xs font-semibold text-gray-500 hover:text-red-600">
-                                Lepas
+                                Berhenti lacak
                               </button>
                               )}
                             </>

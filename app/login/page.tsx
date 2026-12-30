@@ -34,7 +34,7 @@ export default function LoginPage() {
 
     try {
       const res = await api<{ role: string }>("/api/auth/login", { method: "POST", body: { email, password } });
-      router.push(res.role === "admin" ? "/admin" : "/admin/toko");
+      router.push(res.role === "admin" ? "/admin/dashboard" : "/admin/toko");
     } catch (err) {
       const errorMessage =
         err instanceof Error ? err.message : "Terjadi kesalahan";

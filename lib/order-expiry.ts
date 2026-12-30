@@ -1,6 +1,7 @@
 import "server-only";
 import { query, withTransaction } from "./db";
 import { applyOrderStatus } from "./receipts";
+import { audit } from "./audit";
 
 /**
  * S-02: pesanan online berstatus "Menunggu" yang tidak dikonfirmasi admin dibatalkan otomatis —
@@ -38,6 +39,7 @@ export async function expireStaleOrders(): Promise<void> {
         if (cur?.status !== "pending") return;
         await applyOrderStatus(tx, id, "cancelled", null);
       });
+      await audit(null, "order.auto_cancel", { userId: null, email: null, target: id });
     }
     if (rows.length) console.log(`[order-expiry] ${rows.length} pesanan online belum dikonfirmasi dibatalkan otomatis`);
   } catch (err) {

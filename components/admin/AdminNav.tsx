@@ -10,6 +10,7 @@ import { usePendingOrders } from "./usePendingOrders";
 import { resetMe, ROLE_LABEL, useMe, type Role } from "./useMe";
 
 const LINKS: { href: string; label: string; roles: Role[] }[] = [
+  { href: "/admin/dashboard", label: "Dashboard", roles: ["admin", "kasir"] },
   { href: "/admin", label: "Produk & Harga", roles: ["admin"] },
   { href: "/admin/harga", label: "Harga Harian", roles: ["admin"] },
   { href: "/admin/toko", label: "Transaksi Toko", roles: ["admin", "kasir"] },
@@ -19,6 +20,7 @@ const LINKS: { href: string; label: string; roles: Role[] }[] = [
   { href: "/admin/kas", label: "Kas", roles: ["admin"] },
   { href: "/admin/laporan", label: "Laporan", roles: ["admin"] },
   { href: "/admin/zakat", label: "Zakat", roles: ["admin"] },
+  { href: "/admin/log", label: "Log", roles: ["admin"] },
   { href: "/admin/akun", label: "Akun", roles: ["admin", "kasir"] },
 ];
 
@@ -26,7 +28,7 @@ const isActive = (href: string, pathname: string) =>
   href === "/admin" ? pathname === "/admin" : pathname.startsWith(href);
 
 /** Halaman pertama untuk role (dipakai setelah login & bila membuka halaman tanpa akses). */
-export const homeFor = (role: string) => (role === "admin" ? "/admin" : "/admin/toko");
+export const homeFor = (role: string) => (role === "admin" ? "/admin/dashboard" : "/admin/toko");
 
 /** Navigasi antar halaman admin, hanya menampilkan menu sesuai role. */
 export default function AdminNav() {
@@ -61,8 +63,8 @@ export default function AdminNav() {
   return (
     <nav aria-label="Menu admin" className="bg-[#1c424f] print:hidden">
       <IdleLogout />
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="-mx-1 flex w-full gap-1 overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:mx-0 lg:w-auto lg:flex-1 lg:flex-wrap lg:overflow-visible lg:px-0">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="-mx-1 flex w-full gap-1 overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:mx-0 lg:w-auto lg:flex-1 lg:flex-wrap lg:gap-0.5 lg:overflow-visible lg:px-0">
           {links.map((l) => {
             const active = isActive(l.href, pathname);
             return (
@@ -71,20 +73,25 @@ export default function AdminNav() {
                 href={l.href}
                 ref={active ? activeRef : undefined}
                 aria-current={active ? "page" : undefined}
-                className={`whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold transition ${
+                className={`whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold transition lg:px-2 xl:px-2.5 ${
                   active ? "bg-white text-[#1c424f]" : "text-white/80 hover:bg-white/10 hover:text-white"
                 }`}
               >
                 {l.label}
-                {l.href === "/admin/orders" && !!pending && (
-                  <span
-                    aria-label={`${pending} pesanan menunggu`}
-                    title={`${pending} pesanan online menunggu konfirmasi`}
-                    className="ml-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 py-0.5 text-xs font-bold leading-none text-white"
-                  >
-                    {pending > 99 ? "99+" : pending}
-                  </span>
-                )}
+                {(() => {
+                  const n = l.href === "/admin/orders" ? pending?.orders : l.href === "/admin/buyback" ? pending?.buyback : 0;
+                  if (!n) return null;
+                  const what = l.href === "/admin/orders" ? "pesanan" : "pengajuan buyback";
+                  return (
+                    <span
+                      aria-label={`${n} ${what} menunggu`}
+                      title={`${n} ${what} online menunggu konfirmasi`}
+                      className="ml-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 py-0.5 text-xs font-bold leading-none text-white"
+                    >
+                      {n > 99 ? "99+" : n}
+                    </span>
+                  );
+                })()}
               </Link>
             );
           })}

@@ -1,6 +1,7 @@
 "use client";
 
 import AdminNav from "@/components/admin/AdminNav";
+import { notifyOrdersChanged } from "@/components/admin/usePendingOrders";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
@@ -76,6 +77,7 @@ export default function AdminBuybackPage() {
         ? { ...x, status: res.status, receipt_number: res.receipt_number, receipt_token: res.receipt_token,
             total_final: totalFinal ?? x.total_final }
         : x));
+      notifyOrdersChanged();
       toast.success(status === "completed" && res.receipt_number
         ? `Buyback selesai — nota ${res.receipt_number} terbit`
         : "Status buyback diperbarui");
