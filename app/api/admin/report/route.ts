@@ -16,7 +16,7 @@ export async function GET(req: NextRequest) {
   const p = [period.from, period.to];
 
   try {
-    const [sales, salesBy, buyback, buybackBy, cashOpening, cashTotals, cashBy, stock, open, profit] = await Promise.all([
+    const [sales, salesBy, buyback, buybackBy, cashOpening, cashTotals, cashBy, stock, open, profit, byUser] = await Promise.all([
       queryOne(
         `SELECT count(*)::int AS transaksi, COALESCE(SUM(quantity), 0)::int AS keping,
                 COALESCE(SUM(quantity * v.weight), 0) AS gram,
@@ -108,6 +108,31 @@ export async function GET(req: NextRequest) {
            FROM sold`,
         p,
       ),
+      // A-02: transaksi toko per pengguna (rekonsiliasi laci kasir): tunai vs transfer, penjualan & buyback.
+      query(
+        `WITH t AS (
+           SELECT o.created_by AS uid, 'sale' AS kind, o.payment_method AS method, o.total_bayar AS nilai
+             FROM orders o
+            WHERE o.channel = 'store' AND o.status = 'completed' AND ${JKT_DATE("o.completed_at")} BETWEEN $1 AND $2
+           UNION ALL
+           SELECT r.created_by, 'buyback', r.payout_method, COALESCE(r.total_final, r.total_estimasi)
+             FROM buyback_requests r
+            WHERE r.channel = 'store' AND r.status = 'completed' AND ${JKT_DATE("r.completed_at")} BETWEEN $1 AND $2
+         )
+         SELECT u.id, u.email, u.name, u.role,
+                count(*) FILTER (WHERE kind = 'sale')::int AS penjualan,
+                COALESCE(SUM(nilai) FILTER (WHERE kind = 'sale'), 0) AS nilai_penjualan,
+                count(*) FILTER (WHERE kind = 'buyback')::int AS buyback,
+                COALESCE(SUM(nilai) FILTER (WHERE kind = 'buyback'), 0) AS nilai_buyback,
+                COALESCE(SUM(nilai) FILTER (WHERE kind = 'sale' AND method = 'cash'), 0)
+                  - COALESCE(SUM(nilai) FILTER (WHERE kind = 'buyback' AND method = 'cash'), 0) AS tunai,
+                COALESCE(SUM(nilai) FILTER (WHERE kind = 'sale' AND method = 'transfer'), 0) AS transfer_masuk,
+                COALESCE(SUM(nilai) FILTER (WHERE kind = 'buyback' AND method = 'transfer'), 0) AS transfer_keluar
+           FROM t LEFT JOIN admin_users u ON u.id = t.uid
+          GROUP BY u.id, u.email, u.name, u.role
+          ORDER BY u.role, u.email`,
+        p,
+      ),
     ]);
 
     const saldoAwal = cashOpening?.saldo ?? 0;
@@ -117,7 +142,7 @@ export async function GET(req: NextRequest) {
       ...period,
       sales, sales_by: salesBy, buyback, buyback_by: buybackBy,
       cash: { saldo_awal: saldoAwal, masuk, keluar, saldo_akhir: saldoAwal + masuk - keluar, by_category: cashBy },
-      stock, open,
+      stock, open, by_user: byUser,
       profit: { ...profit, laba_kotor: (profit?.pendapatan ?? 0) - (profit?.hpp ?? 0) },
     });
   } catch (err) {

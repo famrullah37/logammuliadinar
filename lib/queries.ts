@@ -1,7 +1,7 @@
 import "server-only";
 
 // SELECT yang menghasilkan bentuk objek bersarang sama seperti yang dipakai UI
-// (sebelumnya dari nested select Supabase): brands{...}, product_variants{..., products{...}}.
+// (objek bersarang): brands{...}, product_variants{..., products{...}}.
 
 export const PRICE_SELECT = `
   SELECT pr.id, pr.brand_id, pr.variant_id, pr.harga_beli, pr.harga_buyback, pr.image_url, pr.description, pr.stock, pr.created_at, pr.updated_at,

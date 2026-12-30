@@ -182,3 +182,56 @@ describe("Kode unik transfer: 3 digit HP, 100–999, unik per total harga", () =
     assert.ok(o.kode_unik >= 100 && o.kode_unik <= 999, `kode ${o.kode_unik}`);
   });
 });
+
+describe("A-07 · kasir melihat nomor rekening penjual tersamar", () => {
+  test("kasir: ******1234; admin: nomor utuh", async () => {
+    const acct = `55667${String(Date.now()).slice(-5)}1234`;
+    const r = await fetch(`${BASE}/api/buyback`, {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Real-IP": `a07-${RUN}` },
+      body: JSON.stringify({ variant_id: price.variant_id, brand_id: price.brand_id, quantity: 1, seller_name: "Uji A07",
+        seller_phone: "081234567890", handover_method: "store", seller_bank: "BSI", seller_account_number: acct, seller_account_holder: "Uji A07" }),
+    });
+    const { request } = await r.json();
+    refs.push(request.request_number);
+
+    const email = `a07-kasir-${RUN}@lokal.test`;
+    emails.push(email);
+    assert.equal((await admin.call("/api/admin/users", { method: "POST", body: { email, role: "kasir", password: "Kasir-Uji-2026" } })).status, 201);
+    const kasir = client(`a07-kasir-${RUN}`);
+    assert.equal(await kasir.login(email, "Kasir-Uji-2026"), 200);
+
+    const kRow = (await (await kasir.call("/api/admin/buyback")).json()).find((x) => x.request_number === request.request_number);
+    const aRow = (await (await admin.call("/api/admin/buyback")).json()).find((x) => x.request_number === request.request_number);
+    assert.equal(aRow.seller_account_number, acct, "admin melihat nomor utuh");
+    assert.notEqual(kRow.seller_account_number, acct, "kasir tidak boleh menerima nomor utuh");
+    assert.match(kRow.seller_account_number, /^\*+1234$/);
+  });
+});
+
+describe("A-02 · retensi log 2 tahun & laporan per pengguna", () => {
+  test("log lebih dari 2 tahun terhapus otomatis (saat ada login), log baru tetap", async () => {
+    const { rows: [old] } = await db.query(
+      "INSERT INTO audit_log (at, action, email) VALUES (now() - interval '2 years 1 day', 'uji.lama', $1) RETURNING id", [`lama-${RUN}`]);
+    const { rows: [fresh] } = await db.query(
+      "INSERT INTO audit_log (at, action, email) VALUES (now() - interval '700 days', 'uji.baru', $1) RETURNING id", [`baru-${RUN}`]);
+    assert.equal(await client(`a02-ret-${RUN}`).login(ADMIN.email, ADMIN.password), 200);
+    const left = (await db.query("SELECT id FROM audit_log WHERE id = ANY($1)", [[old.id, fresh.id]])).rows.map((r) => r.id);
+    assert.deepEqual(left, [fresh.id]);
+    await db.query("DELETE FROM audit_log WHERE id = $1", [fresh.id]);
+  });
+
+  test("laporan memuat ringkasan transaksi toko per pengguna", async () => {
+    await db.query("UPDATE prices SET stock = NULL WHERE id = $1", [price.id]);
+    const r = await admin.call("/api/admin/store", {
+      method: "POST", headers: { "Idempotency-Key": `a02-${RUN}-sale` },
+      body: { kind: "sale", price_id: price.id, quantity: 1, name: "Uji A02", payment_method: "cash" },
+    });
+    const sale = await r.json();
+    assert.equal(r.status, 201, JSON.stringify(sale));
+    refs.push(sale.number);
+    const rep = await (await admin.call("/api/admin/report")).json();
+    assert.ok(Array.isArray(rep.by_user), "by_user harus ada");
+    const me = rep.by_user.find((u) => u.email === ADMIN.email);
+    assert.ok(me && me.penjualan >= 1 && me.tunai > 0, JSON.stringify(rep.by_user));
+  });
+});

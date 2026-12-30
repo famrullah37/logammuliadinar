@@ -20,6 +20,8 @@ interface Report {
   stock: { keping: number; gram: number; nilai_buyback: number; nilai_modal: number; habis: number };
   profit: { pendapatan: number; hpp: number; laba_kotor: number; transaksi: number; tanpa_modal: number };
   open: { pesanan: number; nilai_pesanan: number; buyback: number; menunggu_ongkir: number; zakat_belum: number };
+  by_user: { id: string | null; email: string | null; name: string | null; role: string | null; penjualan: number; nilai_penjualan: number;
+    buyback: number; nilai_buyback: number; tunai: number; transfer_masuk: number; transfer_keluar: number }[];
 }
 
 const LABELS: Record<string, string> = {
@@ -108,6 +110,9 @@ export default function AdminReportPage() {
       [],
       ["BUYBACK PER PRODUK", "Brand", "Keping", "Nilai"],
       ...r.buyback_by.map((i) => [`${i.product_name} ${i.type_name}`, i.brand_name, i.keping, i.nilai]),
+      [],
+      ["TRANSAKSI TOKO PER PENGGUNA", "Penjualan", "Nilai penjualan", "Buyback", "Nilai buyback", "Tunai bersih", "Transfer masuk", "Transfer keluar"],
+      ...r.by_user.map((u) => [u.name || u.email || "Pengguna terhapus", u.penjualan, u.nilai_penjualan, u.buyback, u.nilai_buyback, u.tunai, u.transfer_masuk, u.transfer_keluar]),
       [],
       ["KAS PER KATEGORI", "Jenis", "Entri", "Total"],
       ...r.cash.by_category.map((c) => [LABELS[c.category] ?? c.category, c.direction === "in" ? "Masuk" : "Keluar", c.entri, c.total]),
@@ -206,6 +211,38 @@ export default function AdminReportPage() {
             </Card>
             <Card title="Buyback per produk">
               <ByTable items={r.buyback_by} empty="Belum ada buyback selesai pada periode ini." />
+            </Card>
+            <Card title="Transaksi toko per kasir / admin">
+              {r.by_user.length === 0 ? (
+                <p className="text-sm text-gray-500">Belum ada transaksi toko pada periode ini.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[720px] text-sm">
+                    <thead>
+                      <tr className="text-left text-xs uppercase tracking-wider text-gray-500 border-b border-[#908974]/20">
+                        <th className="py-2">Pengguna</th><th className="py-2 text-right">Penjualan</th><th className="py-2 text-right">Buyback</th>
+                        <th className="py-2 text-right">Tunai bersih (laci)</th><th className="py-2 text-right">Transfer masuk</th><th className="py-2 text-right">Transfer keluar</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {r.by_user.map((u) => (
+                        <tr key={u.id ?? "tanpa"} className="border-b border-[#f2ece0] last:border-0">
+                          <td className="py-2">
+                            <span className="font-semibold text-gray-900">{u.name || u.email || "Pengguna terhapus"}</span>
+                            {u.role && <span className="ml-1.5 rounded bg-[#f2ece0] px-1.5 py-0.5 text-xs text-gray-600">{u.role === "admin" ? "Admin" : "Kasir"}</span>}
+                          </td>
+                          <td className="py-2 text-right tabular-nums">{u.penjualan} · {rp(u.nilai_penjualan)}</td>
+                          <td className="py-2 text-right tabular-nums">{u.buyback} · {rp(u.nilai_buyback)}</td>
+                          <td className={`py-2 text-right tabular-nums font-semibold ${u.tunai < 0 ? "text-red-600" : "text-gray-900"}`}>{rp(u.tunai)}</td>
+                          <td className="py-2 text-right tabular-nums">{rp(u.transfer_masuk)}</td>
+                          <td className="py-2 text-right tabular-nums">{rp(u.transfer_keluar)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <p className="mt-2 text-xs text-gray-500">Tunai bersih = penjualan tunai − buyback tunai: uang di laci yang seharusnya bertambah karena transaksi orang itu. Cocokkan dengan hitungan laci.</p>
+                </div>
+              )}
             </Card>
             <p className="text-xs text-gray-500">
               Penjualan & buyback dihitung dari transaksi berstatus Selesai berdasarkan tanggal selesai (WIB). Kas mencakup entri otomatis dan manual.

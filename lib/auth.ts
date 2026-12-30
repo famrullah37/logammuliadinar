@@ -66,6 +66,8 @@ export interface SessionUser {
  * (batas 15 menit tanpa aktivitas tetap berlaku).
  */
 export const SESSION_MAX_HOURS = 12;
+/** A-02: lama penyimpanan log aktivitas (keputusan pemilik, 31 Des 2026). */
+export const AUDIT_RETENTION_YEARS = 2;
 
 /** S-09: buat sesi baru di server untuk pengguna; mengembalikan id sesi untuk dimasukkan ke token. */
 export async function createSession(userId: string): Promise<string> {
@@ -73,6 +75,9 @@ export async function createSession(userId: string): Promise<string> {
   await queryOne("INSERT INTO admin_sessions (id, user_id) VALUES ($1, $2)", [sid, userId]);
   // Bersihkan sesi yang sudah lama tidak dipakai (idle 15 menit → kedaluwarsa; simpan 1 hari).
   await queryOne("DELETE FROM admin_sessions WHERE last_seen < now() - interval '1 day'").catch(() => null);
+  // A-02: log aktivitas disimpan 2 tahun; kunci idempotensi POS cukup 30 hari.
+  await queryOne(`DELETE FROM audit_log WHERE at < now() - make_interval(years => ${AUDIT_RETENTION_YEARS})`).catch(() => null);
+  await queryOne("DELETE FROM store_idempotency WHERE created_at < now() - interval '30 days'").catch(() => null);
   return sid;
 }
 
