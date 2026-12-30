@@ -2,19 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { getSessionUser, requireStaff } from "@/lib/auth";
 import { maskAccount } from "@/lib/labels";
-import { actorColumns } from "@/lib/queries";
+import { actorColumns, BUYBACK_ITEMS_JSON } from "@/lib/queries";
 
 const STATUSES = ["pending", "confirmed", "completed", "cancelled"];
 
 const SELECT = `
-  SELECT r.*, ${actorColumns("r")},
-         json_build_object('type_name', v.type_name, 'weight', v.weight,
-                           'products', json_build_object('name', p.name)) AS product_variants,
-         json_build_object('name', b.name) AS brands
+  SELECT r.*, ${actorColumns("r")}, ${BUYBACK_ITEMS_JSON("r")} AS items
     FROM buyback_requests r
-    JOIN product_variants v ON v.id = r.variant_id
-    JOIN products p ON p.id = v.product_id
-    JOIN brands b ON b.id = r.brand_id
 `;
 
 // Admin: daftar pengajuan buyback, opsional ?status=...

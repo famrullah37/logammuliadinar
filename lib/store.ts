@@ -21,19 +21,21 @@ export interface StoreCustomer {
   notes: string | null;
 }
 
-export interface StoreSaleInput extends StoreCustomer {
+/** Satu baris keranjang kasir. */
+export interface StoreLine {
   priceId: string;
   quantity: number;
-  /** Harga khusus per keping (hanya admin). Kosong = harga jual hari ini. */
+  /** Harga khusus per keping (hanya admin). Kosong = harga hari ini. */
   unitPrice?: number;
+}
+
+export interface StoreSaleInput extends StoreCustomer {
+  lines: StoreLine[];
   paymentMethod: "cash" | "transfer";
 }
 
 export interface StoreBuybackInput extends StoreCustomer {
-  priceId: string;
-  quantity: number;
-  /** Harga khusus per keping (hanya admin). Kosong = harga buyback hari ini. */
-  unitPrice?: number;
+  lines: StoreLine[];
   payoutMethod: "cash" | "transfer";
   bank: { bank: string; number: string; holder: string } | null;
   hasCertificate: boolean;
@@ -43,15 +45,22 @@ export interface StoreBuybackInput extends StoreCustomer {
 const today = () => new Date().toISOString().slice(0, 10).replace(/-/g, "");
 const MAX_ATTEMPTS = 8;
 
-async function priceRowById(tx: Tx, priceId: string) {
-  const ids = await tx.queryOne<{ variant_id: string; brand_id: string }>(
-    "SELECT variant_id, brand_id FROM prices WHERE id = $1",
-    [priceId],
-  );
-  if (!ids) throw new BusinessError("Produk tidak ditemukan", 404);
-  const row = await lockPriceRow(tx, ids.variant_id, ids.brand_id);
-  if (!row) throw new BusinessError("Produk tidak ditemukan", 404);
-  return { ...ids, row };
+/** Kunci baris harga semua produk di keranjang (urut id agar tidak saling menunggu). */
+async function lockLines(tx: Tx, lines: StoreLine[]) {
+  const sorted = [...lines].sort((a, b) => a.priceId.localeCompare(b.priceId));
+  const out: (StoreLine & { variant_id: string; brand_id: string; row: NonNullable<Awaited<ReturnType<typeof lockPriceRow>>> })[] = [];
+  for (const l of sorted) {
+    const ids = await tx.queryOne<{ variant_id: string; brand_id: string }>(
+      "SELECT variant_id, brand_id FROM prices WHERE id = $1",
+      [l.priceId],
+    );
+    if (!ids) throw new BusinessError("Produk tidak ditemukan", 404);
+    const row = await lockPriceRow(tx, ids.variant_id, ids.brand_id);
+    if (!row) throw new BusinessError("Produk tidak ditemukan", 404);
+    out.push({ ...l, ...ids, row });
+  }
+  // Kembalikan dalam urutan keranjang (urutan baris di nota).
+  return lines.map((l) => out.find((o) => o.priceId === l.priceId)!);
 }
 
 /** Sisipkan baris dengan nomor acak; ulangi bila nomor bentrok. */
@@ -96,25 +105,35 @@ async function saveResult(tx: Tx, input: StoreCustomer, result: StoreResult) {
 export function createStoreSale(input: StoreSaleInput): Promise<StoreResult> {
   return withTransaction(async (tx) => {
     await claimKey(tx, input);
-    const { variant_id, brand_id, row } = await priceRowById(tx, input.priceId);
-    if (row.stock !== null && row.stock < input.quantity) {
-      throw new BusinessError(row.stock === 0 ? "Stok produk ini habis" : `Stok tidak cukup (tersisa ${row.stock})`);
-    }
-    const unitPrice = input.unitPrice ?? Number(row.harga_beli);
-    if (!(unitPrice > 0)) throw new BusinessError("Harga jual produk ini belum diisi", 400);
-    const total = unitPrice * input.quantity;
+    const lines = await lockLines(tx, input.lines);
+    const priced = lines.map((l) => {
+      if (l.row.stock !== null && l.row.stock < l.quantity) {
+        throw new BusinessError(l.row.stock === 0 ? "Stok salah satu produk habis" : `Stok tidak cukup (tersisa ${l.row.stock})`);
+      }
+      const unit = l.unitPrice ?? Number(l.row.harga_beli);
+      if (!(unit > 0)) throw new BusinessError("Harga jual produk ini belum diisi", 400);
+      return { ...l, unit, subtotal: unit * l.quantity };
+    });
+    const total = priced.reduce((s, l) => s + l.subtotal, 0);
     const order = await insertWithNumber<{ id: string; order_number: string }>(
       tx,
       "TK",
       `INSERT INTO orders (
-         order_number, variant_id, brand_id, quantity, harga_beli, total_harga,
+         order_number, total_harga,
          buyer_name, buyer_phone, buyer_email, delivery_method, payment_method, notes, channel, created_by
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'pickup',$10,$11,'store',$12)
+       ) VALUES ($1,$2,$3,$4,$5,'pickup',$6,$7,'store',$8)
        RETURNING id, order_number`,
-      [variant_id, brand_id, input.quantity, unitPrice, total,
-        input.name, input.phone, input.email, input.paymentMethod, input.notes, input.actor.id],
+      [total, input.name, input.phone, input.email, input.paymentMethod, input.notes, input.actor.id],
     );
-    await changeStock(tx, row, -input.quantity, "order", order.order_number);
+    let line = 0;
+    for (const l of priced) {
+      await tx.query(
+        `INSERT INTO order_items (order_id, line, variant_id, brand_id, quantity, harga_beli, subtotal, stock_held)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, true)`,
+        [order.id, ++line, l.variant_id, l.brand_id, l.quantity, l.unit, l.subtotal],
+      );
+      await changeStock(tx, l.row, -l.quantity, "order", order.order_number);
+    }
     const done = await applyOrderStatus(tx, order.id, "completed", input.actor);
     const result = { ...done!, number: order.order_number, total };
     await saveResult(tx, input, result);
@@ -125,23 +144,33 @@ export function createStoreSale(input: StoreSaleInput): Promise<StoreResult> {
 export function createStoreBuyback(input: StoreBuybackInput): Promise<StoreResult> {
   return withTransaction(async (tx) => {
     await claimKey(tx, input);
-    const { variant_id, brand_id, row } = await priceRowById(tx, input.priceId);
-    const unitPrice = input.unitPrice ?? Number(row.harga_buyback);
-    if (!(unitPrice > 0)) throw new BusinessError("Harga buyback produk ini belum diisi", 400);
-    const total = unitPrice * input.quantity;
+    const lines = await lockLines(tx, input.lines);
+    const priced = lines.map((l) => {
+      const unit = l.unitPrice ?? Number(l.row.harga_buyback);
+      if (!(unit > 0)) throw new BusinessError("Harga buyback produk ini belum diisi", 400);
+      return { ...l, unit, subtotal: unit * l.quantity };
+    });
+    const total = priced.reduce((s, l) => s + l.subtotal, 0);
     const req = await insertWithNumber<{ id: string; request_number: string }>(
       tx,
       "BB",
       `INSERT INTO buyback_requests (
-         request_number, variant_id, brand_id, quantity, harga_buyback, total_estimasi,
+         request_number, total_estimasi,
          seller_name, seller_phone, seller_email, has_certificate, has_packaging, handover_method, notes,
          channel, payout_method, seller_bank, seller_account_number, seller_account_holder, created_by
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'store',$12,'store',$13,$14,$15,$16,$17)
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,'store',$8,'store',$9,$10,$11,$12,$13)
        RETURNING id, request_number`,
-      [variant_id, brand_id, input.quantity, unitPrice, total,
-        input.name, input.phone, input.email, input.hasCertificate, input.hasPackaging, input.notes,
+      [total, input.name, input.phone, input.email, input.hasCertificate, input.hasPackaging, input.notes,
         input.payoutMethod, input.bank?.bank ?? null, input.bank?.number ?? null, input.bank?.holder ?? null, input.actor.id],
     );
+    let line = 0;
+    for (const l of priced) {
+      await tx.query(
+        `INSERT INTO buyback_items (buyback_id, line, variant_id, brand_id, quantity, harga_buyback, subtotal)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [req.id, ++line, l.variant_id, l.brand_id, l.quantity, l.unit, l.subtotal],
+      );
+    }
     const done = await applyBuybackStatus(tx, req.id, "completed", total, input.actor);
     const result = { ...done!, number: req.request_number, total };
     await saveResult(tx, input, result);

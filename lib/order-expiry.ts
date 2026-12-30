@@ -26,10 +26,11 @@ export async function expireStaleOrders(): Promise<void> {
   try {
     const rows = await query<{ id: string }>(
       `SELECT o.id FROM orders o
-         LEFT JOIN prices pr ON pr.variant_id = o.variant_id AND pr.brand_id = o.brand_id
         WHERE o.status = 'pending' AND o.channel = 'online' AND o.stock_held
           AND (o.created_at < now() - make_interval(mins => $1)
-               OR (pr.stock = 0 AND o.created_at < now() - make_interval(mins => $2)))
+               OR (o.created_at < now() - make_interval(mins => $2) AND EXISTS (
+                     SELECT 1 FROM order_items i JOIN prices pr ON pr.variant_id = i.variant_id AND pr.brand_id = i.brand_id
+                      WHERE i.order_id = o.id AND pr.stock = 0)))
         ORDER BY o.created_at LIMIT 100`,
       [ORDER_EXPIRY_MINUTES, ORDER_EXPIRY_SOLD_OUT_MINUTES],
     );

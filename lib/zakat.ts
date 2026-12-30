@@ -22,8 +22,10 @@ export async function computeHaul(tx: Tx, input: HaulInputs) {
     "SELECT COALESCE(SUM(stock * harga_beli), 0) AS nilai FROM prices WHERE stock > 0",
   );
   const pending = await tx.queryOne<{ nilai: number }>(
-    `SELECT COALESCE(SUM(o.quantity * pr.harga_beli), 0) AS nilai
-       FROM orders o JOIN prices pr ON pr.variant_id = o.variant_id AND pr.brand_id = o.brand_id
+    `SELECT COALESCE(SUM(i.quantity * pr.harga_beli), 0) AS nilai
+       FROM orders o
+       JOIN order_items i ON i.order_id = o.id AND i.stock_held
+       JOIN prices pr ON pr.variant_id = i.variant_id AND pr.brand_id = i.brand_id
       WHERE o.status IN ('pending', 'confirmed') AND pr.stock IS NOT NULL`,
   );
   const kas = await tx.queryOne<{ saldo: number }>(

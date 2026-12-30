@@ -62,7 +62,7 @@ describe("stok tidak membatasi pesanan online (bawaan)", () => {
     const row = await orderRow(o.order.order_number);
     let r = await admin.call(`/api/admin/orders/${row.id}`, { method: "PATCH", body: { status: "completed" } });
     assert.equal(r.status, 409);
-    assert.match((await r.json()).error, /Stok belum cukup/);
+    assert.match((await r.json()).error, /belum cukup/);
     r = await admin.call(`/api/admin/stock/${price.id}`, { method: "PATCH", body: { mode: "set", value: 10, unit_cost: 1000000, note: `bo ${RUN}` } });
     assert.equal(r.status, 200);
     r = await admin.call(`/api/admin/orders/${row.id}`, { method: "PATCH", body: { status: "completed" } });

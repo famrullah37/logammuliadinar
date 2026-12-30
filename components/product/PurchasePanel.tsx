@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Check, Minus, Plus } from "lucide-react";
+import { ArrowRight, Check, Minus, Plus, ShoppingBag } from "lucide-react";
+import toast from "react-hot-toast";
+import { addToCart } from "@/lib/cart";
 import type { VariantPrice } from "@/lib/catalog";
 import { whatsappLink } from "@/lib/site";
 
@@ -43,11 +45,21 @@ export default function PurchasePanel({
     );
   }
 
+  /** Tambah ke keranjang lalu tetap di halaman ini (bisa pilih produk lain). */
+  const addOnly = () => {
+    if (!selected) return;
+    if (soldOut) { setSoldOutNotice(true); return; }
+    const msg = addToCart(variantId, selected.brand_id, quantity);
+    toast.success(msg ?? `${quantity} keping ditambahkan ke keranjang`, { duration: 2500 });
+  };
+
   const checkout = () => {
     if (!selected) return;
     if (soldOut) { setSoldOutNotice(true); return; }
-    const params = new URLSearchParams({ variantId, brandId: selected.brand_id, qty: String(quantity) });
-    router.push(`/checkout?${params.toString()}`);
+    // Beli sekarang = masukkan ke keranjang lalu langsung ke checkout.
+    const msg = addToCart(variantId, selected.brand_id, quantity);
+    if (msg) toast(msg);
+    router.push("/checkout");
   };
 
   return (
@@ -151,14 +163,24 @@ export default function PurchasePanel({
               {formatRupiah(selected.harga_beli * quantity)}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={checkout}
-            className="group mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-brand-gold py-4 font-semibold text-white shadow-lg shadow-brand-gold/25 transition hover:bg-brand-gold-dark"
-          >
-            Lanjut ke Checkout
-            <ArrowRight size={18} className="transition group-hover:translate-x-1" />
-          </button>
+          <div className="mt-4 grid gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={addOnly}
+              className="flex items-center justify-center gap-2 rounded-full border border-brand-gold-light/40 py-3.5 font-semibold text-brand-gold-light transition hover:bg-white/5"
+            >
+              <ShoppingBag size={18} />
+              Tambah ke keranjang
+            </button>
+            <button
+              type="button"
+              onClick={checkout}
+              className="group flex items-center justify-center gap-2 rounded-full bg-brand-gold py-3.5 font-semibold text-white shadow-lg shadow-brand-gold/25 transition hover:bg-brand-gold-dark"
+            >
+              Lanjut ke Checkout
+              <ArrowRight size={18} className="transition group-hover:translate-x-1" />
+            </button>
+          </div>
           <p className="mt-3 text-center text-xs text-white/50">Tanpa daftar akun · harga dikunci saat pesanan dibuat</p>
         </div>
       )}

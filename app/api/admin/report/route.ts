@@ -18,39 +18,47 @@ export async function GET(req: NextRequest) {
   try {
     const [sales, salesBy, buyback, buybackBy, cashOpening, cashTotals, cashBy, stock, open, profit, byUser] = await Promise.all([
       queryOne(
-        `SELECT count(*)::int AS transaksi, COALESCE(SUM(quantity), 0)::int AS keping,
-                COALESCE(SUM(quantity * v.weight), 0) AS gram,
+        `SELECT count(*)::int AS transaksi,
+                COALESCE(SUM((SELECT SUM(i.quantity) FROM order_items i WHERE i.order_id = o.id)), 0)::int AS keping,
+                COALESCE(SUM((SELECT SUM(i.quantity * v.weight) FROM order_items i JOIN product_variants v ON v.id = i.variant_id
+                               WHERE i.order_id = o.id)), 0) AS gram,
                 COALESCE(SUM(total_bayar), 0) AS nilai,
                 COALESCE(SUM(COALESCE(kode_unik, 0)), 0) AS kode_unik,
                 COALESCE(SUM(COALESCE(ongkir, 0)), 0) AS ongkir
-           FROM orders o JOIN product_variants v ON v.id = o.variant_id
+           FROM orders o
           WHERE o.status = 'completed' AND ${JKT_DATE("o.completed_at")} BETWEEN $1 AND $2`,
         p,
       ),
       query(
         `SELECT p.name AS product_name, v.type_name, b.name AS brand_name,
-                SUM(o.quantity)::int AS keping, SUM(o.total_bayar) AS nilai
+                SUM(i.quantity)::int AS keping, SUM(i.subtotal) AS nilai
            FROM orders o
-           JOIN product_variants v ON v.id = o.variant_id JOIN products p ON p.id = v.product_id
-           JOIN brands b ON b.id = o.brand_id
+           JOIN order_items i ON i.order_id = o.id
+           JOIN product_variants v ON v.id = i.variant_id JOIN products p ON p.id = v.product_id
+           JOIN brands b ON b.id = i.brand_id
           WHERE o.status = 'completed' AND ${JKT_DATE("o.completed_at")} BETWEEN $1 AND $2
           GROUP BY p.name, v.type_name, v.weight, b.name ORDER BY p.name, v.weight, b.name`,
         p,
       ),
       queryOne(
-        `SELECT count(*)::int AS transaksi, COALESCE(SUM(quantity), 0)::int AS keping,
-                COALESCE(SUM(quantity * v.weight), 0) AS gram,
+        `SELECT count(*)::int AS transaksi,
+                COALESCE(SUM((SELECT SUM(i.quantity) FROM buyback_items i WHERE i.buyback_id = r.id)), 0)::int AS keping,
+                COALESCE(SUM((SELECT SUM(i.quantity * v.weight) FROM buyback_items i JOIN product_variants v ON v.id = i.variant_id
+                               WHERE i.buyback_id = r.id)), 0) AS gram,
                 COALESCE(SUM(COALESCE(total_final, total_estimasi)), 0) AS nilai
-           FROM buyback_requests r JOIN product_variants v ON v.id = r.variant_id
+           FROM buyback_requests r
           WHERE r.status = 'completed' AND ${JKT_DATE("r.completed_at")} BETWEEN $1 AND $2`,
         p,
       ),
       query(
-        `SELECT p.name AS product_name, v.type_name, b.name AS brand_name,
-                SUM(r.quantity)::int AS keping, SUM(COALESCE(r.total_final, r.total_estimasi)) AS nilai
+        `SELECT p.name AS product_name, v.type_name, b.name AS brand_name, SUM(i.quantity)::int AS keping,
+                -- nilai final dibagi ke tiap baris sebanding estimasinya
+                SUM(CASE WHEN r.total_estimasi > 0 THEN COALESCE(r.total_final, r.total_estimasi) * i.subtotal / r.total_estimasi
+                         ELSE i.subtotal END) AS nilai
            FROM buyback_requests r
-           JOIN product_variants v ON v.id = r.variant_id JOIN products p ON p.id = v.product_id
-           JOIN brands b ON b.id = r.brand_id
+           JOIN buyback_items i ON i.buyback_id = r.id
+           JOIN product_variants v ON v.id = i.variant_id JOIN products p ON p.id = v.product_id
+           JOIN brands b ON b.id = i.brand_id
           WHERE r.status = 'completed' AND ${JKT_DATE("r.completed_at")} BETWEEN $1 AND $2
           GROUP BY p.name, v.type_name, v.weight, b.name ORDER BY p.name, v.weight, b.name`,
         p,

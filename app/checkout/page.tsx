@@ -1,32 +1,39 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import type { CreateOrderPayload, DeliveryMethod, PaymentMethod } from "@/lib/types";
 import { rememberOrderPhone } from "@/lib/order-phone";
+import { addToCart, CART_MAX_QTY, clearCart, removeFromCart, setCartQuantity, useCart } from "@/lib/cart";
 
-interface CheckoutSummary {
+interface CatalogInfo {
   productName: string;
   typeName: string;
   weight: number;
   brandName: string;
   harga_beli: number;
-  quantity: number;
+  href: string | null;
+}
+
+interface PriceRow {
+  variant_id: string;
+  brand_id: string;
+  harga_beli: number;
+  href?: string | null;
+  brands: { name: string } | null;
+  product_variants: { type_name: string; weight: number; products: { name: string } | null } | null;
 }
 
 const formatRupiah = (v: number) => `Rp ${v.toLocaleString("id-ID")}`;
+const keyOf = (v: string, b: string) => `${v}|${b}`;
 
 function CheckoutContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const variantId = searchParams.get("variantId") ?? "";
-  const brandId = searchParams.get("brandId") ?? "";
-  const qty = Number(searchParams.get("qty") ?? "1");
-
-  const [summary, setSummary] = useState<CheckoutSummary | null>(null);
-  const [loadingData, setLoadingData] = useState(true);
+  const cart = useCart();
+  const [catalog, setCatalog] = useState<Map<string, CatalogInfo> | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const [form, setForm] = useState({
@@ -41,38 +48,39 @@ function CheckoutContent() {
     notes: "",
   });
 
+  // Tautan lama /checkout?variantId=&brandId=&qty= → masukkan ke keranjang (sekali) lalu bersihkan URL.
+  const imported = useRef(false);
   useEffect(() => {
-    if (!variantId || !brandId || !Number.isInteger(qty) || qty < 1) { router.replace("/"); return; }
+    const v = searchParams.get("variantId"), b = searchParams.get("brandId");
+    const q = Number(searchParams.get("qty") ?? "1");
+    if (v && b && !imported.current) {
+      imported.current = true;
+      addToCart(v, b, Number.isInteger(q) && q > 0 ? q : 1);
+      router.replace("/checkout");
+    }
+  }, [searchParams, router]);
 
-    const fetchSummary = async () => {
-      try {
-        const { variant: v, prices } = await api<{
-          variant: { type_name: string; weight: number; products: { name: string } | null };
-          prices: { brand_id: string; harga_beli: number; brands: { name: string } | null }[];
-        }>(`/api/variants/${encodeURIComponent(variantId)}`);
-        const p = prices.find((x) => x.brand_id === brandId);
-        if (!p) { router.replace("/"); return; }
+  // Nama & harga hari ini untuk tampilan (harga final tetap dihitung server saat pesanan dibuat).
+  useEffect(() => {
+    api<PriceRow[]>("/api/prices")
+      .then((rows) => setCatalog(new Map(rows.map((r) => [keyOf(r.variant_id, r.brand_id), {
+        productName: r.product_variants?.products?.name ?? "Produk",
+        typeName: r.product_variants?.type_name ?? "",
+        weight: Number(r.product_variants?.weight ?? 0),
+        brandName: r.brands?.name ?? "—",
+        harga_beli: Number(r.harga_beli),
+        href: r.href ?? null,
+      }]))))
+      .catch(() => setCatalog(new Map()));
+  }, []);
 
-        setSummary({
-          productName: v.products?.name ?? "Produk",
-          typeName: v.type_name,
-          weight: v.weight,
-          brandName: p.brands?.name ?? "—",
-          harga_beli: p.harga_beli,
-          quantity: qty,
-        });
-      } catch {
-        router.replace("/");
-      } finally {
-        setLoadingData(false);
-      }
-    };
-    fetchSummary();
-  }, [variantId, brandId, qty, router]);
+  const lines = cart.map((c) => ({ ...c, info: catalog?.get(keyOf(c.variant_id, c.brand_id)) ?? null }));
+  const available = lines.filter((l) => l.info);
+  const total = available.reduce((s, l) => s + l.info!.harga_beli * l.quantity, 0);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!summary) return;
+    if (available.length === 0) return;
 
     if (!form.buyer_name.trim()) { alert("Nama lengkap wajib diisi"); return; }
     if (!form.buyer_phone.trim()) { alert("Nomor telepon wajib diisi"); return; }
@@ -89,9 +97,7 @@ function CheckoutContent() {
     try {
       setSubmitting(true);
       const payload: CreateOrderPayload = {
-        variant_id: variantId,
-        brand_id: brandId,
-        quantity: qty,
+        items: available.map((l) => ({ variant_id: l.variant_id, brand_id: l.brand_id, quantity: l.quantity })),
         buyer_name: form.buyer_name,
         buyer_phone: form.buyer_phone,
         buyer_email: form.buyer_email || undefined,
@@ -113,6 +119,7 @@ function CheckoutContent() {
       if (!res.ok) throw new Error(json.error ?? "Gagal membuat pesanan");
 
       rememberOrderPhone(json.order.order_number, form.buyer_phone);
+      clearCart();
       router.push(`/checkout/sukses?no=${encodeURIComponent(json.order.order_number)}`);
     } catch (err) {
       alert(err instanceof Error ? err.message : "Terjadi kesalahan, coba lagi");
@@ -123,7 +130,7 @@ function CheckoutContent() {
 
   const set = (field: string, value: string) => setForm((f) => ({ ...f, [field]: value }));
 
-  if (loadingData) {
+  if (!catalog) {
     return (
       <div className="min-h-screen bg-[#f7f4ed] flex items-center justify-center">
         <div className="inline-block animate-spin rounded-full h-10 w-10 border-b-2 border-[#ce9233]" />
@@ -131,9 +138,19 @@ function CheckoutContent() {
     );
   }
 
-  if (!summary) return null;
-
-  const total = summary.harga_beli * summary.quantity;
+  if (available.length === 0) {
+    return (
+      <div className="min-h-screen bg-[#f7f4ed] flex items-center justify-center px-4">
+        <div className="w-full max-w-md rounded-2xl border border-[#908974]/30 bg-white p-8 text-center shadow-sm">
+          <p className="text-lg font-bold text-gray-900">Keranjang masih kosong</p>
+          <p className="mt-1 text-sm text-gray-500">Pilih produk dari tabel harga, lalu tekan &quot;Tambah ke keranjang&quot;.</p>
+          <Link href="/#produk" className="mt-5 inline-flex rounded-xl bg-[#1c424f] px-5 py-3 font-semibold text-white hover:bg-[#15323c]">
+            Lihat harga hari ini
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#f7f4ed]">
@@ -142,26 +159,46 @@ function CheckoutContent() {
         <div className="max-w-3xl mx-auto flex items-center gap-3">
           <Link href="/" className="text-sm text-gray-500 hover:text-[#1c424f]">Beranda</Link>
           <span className="text-gray-400">/</span>
-          <Link href={`/produk/${variantId}?brand=${brandId}`} className="text-sm text-gray-500 hover:text-[#1c424f]">Produk</Link>
-          <span className="text-gray-400">/</span>
-          <span className="text-sm text-gray-800 font-medium">Checkout</span>
+          <span className="text-sm text-gray-800 font-medium">Keranjang &amp; Checkout</span>
         </div>
       </nav>
 
       <main className="max-w-3xl mx-auto px-4 py-10 space-y-6">
 
-        {/* Ringkasan Pesanan */}
+        {/* Keranjang */}
         <div className="bg-white rounded-2xl border border-[#908974]/30 shadow-sm p-6">
-          <h2 className="text-lg font-bold text-gray-900 mb-4">Ringkasan Pesanan</h2>
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="font-semibold text-gray-900">{summary.productName} — {summary.typeName}</p>
-              <p className="text-sm text-gray-500">{summary.weight} gram · Brand: {summary.brandName}</p>
-              <p className="text-sm text-gray-500 mt-1">
-                {formatRupiah(summary.harga_beli)} × {summary.quantity}
-              </p>
-            </div>
-            <p className="text-xl font-bold text-[#1c424f] whitespace-nowrap">{formatRupiah(total)}</p>
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <h2 className="text-lg font-bold text-gray-900">Keranjang ({available.length} produk)</h2>
+            <Link href="/#produk" className="text-sm font-semibold text-[#1c424f] hover:underline">+ Tambah produk lain</Link>
+          </div>
+          <ul className="divide-y divide-[#f2ece0]">
+            {available.map((l) => (
+              <li key={keyOf(l.variant_id, l.brand_id)} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <div className="min-w-0">
+                  <p className="font-semibold text-gray-900">{l.info!.productName} — {l.info!.typeName}</p>
+                  <p className="text-sm text-gray-500">{l.info!.weight} gram · {l.info!.brandName} · {formatRupiah(l.info!.harga_beli)}/keping</p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="flex items-center rounded-full border border-[#908974]/40">
+                    <button type="button" aria-label="Kurangi" onClick={() => setCartQuantity(l.variant_id, l.brand_id, l.quantity - 1)}
+                      disabled={l.quantity <= 1} className="px-3 py-1.5 text-lg text-gray-600 disabled:opacity-30">−</button>
+                    <span className="w-8 text-center font-semibold tabular-nums">{l.quantity}</span>
+                    <button type="button" aria-label="Tambah" onClick={() => setCartQuantity(l.variant_id, l.brand_id, l.quantity + 1)}
+                      disabled={l.quantity >= CART_MAX_QTY} className="px-3 py-1.5 text-lg text-gray-600 disabled:opacity-30">+</button>
+                  </div>
+                  <p className="w-32 text-right font-bold tabular-nums text-[#1c424f]">{formatRupiah(l.info!.harga_beli * l.quantity)}</p>
+                  <button type="button" onClick={() => removeFromCart(l.variant_id, l.brand_id)}
+                    className="text-xs font-semibold text-red-600 hover:underline">Hapus</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          {lines.length > available.length && (
+            <p className="mt-3 text-xs text-amber-700">Sebagian produk di keranjang sudah tidak tersedia dan tidak ikut dipesan.</p>
+          )}
+          <div className="mt-4 flex items-center justify-between border-t border-[#908974]/20 pt-4">
+            <span className="text-sm font-semibold text-gray-600">Total harga barang</span>
+            <span className="text-xl font-bold text-[#1c424f] tabular-nums">{formatRupiah(total)}</span>
           </div>
         </div>
 

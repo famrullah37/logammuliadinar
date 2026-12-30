@@ -14,8 +14,10 @@ function generateOrderNumber(): string {
 }
 
 const MAX_INSERT_ATTEMPTS = 8;
-/** Batas keping per pesanan online (stok ditahan sampai dibayar). Lebih dari ini lewat WhatsApp/toko. */
+/** Batas keping per produk (baris keranjang) pesanan online (stok ditahan sampai dibayar). Lebih dari ini lewat WhatsApp/toko. */
 const ONLINE_MAX_QTY = 20;
+/** Maks. jenis produk (baris) dalam satu pesanan online. */
+const ONLINE_MAX_LINES = 10;
 const KODE_UNIK_MIN = 100;
 const KODE_UNIK_MAX = 999;
 /** A-05: pesanan transfer "Menunggu" per nomor HP — satu pembeli tidak bisa menahan banyak kode unik. */
@@ -51,19 +53,42 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Body tidak valid" }, { status: 400 });
   }
 
-  const { variant_id, brand_id, quantity, buyer_name, buyer_phone, delivery_method, payment_method } = body;
-  if (!variant_id || !brand_id || !buyer_name?.trim() || !buyer_phone?.trim() || !delivery_method || !payment_method) {
+  const { buyer_name, buyer_phone, delivery_method, payment_method } = body;
+  if (!buyer_name?.trim() || !buyer_phone?.trim() || !delivery_method || !payment_method) {
     return NextResponse.json({ error: "Field wajib tidak lengkap" }, { status: 400 });
   }
-  if (!UUID_RE.test(variant_id) || !UUID_RE.test(brand_id)) {
-    return NextResponse.json({ error: "Produk tidak valid" }, { status: 400 });
+  // Keranjang: items[] (1–10 produk). Bentuk lama satu produk tetap diterima.
+  const rawLines: unknown[] = Array.isArray(body.items)
+    ? body.items
+    : body.variant_id || body.brand_id ? [{ variant_id: body.variant_id, brand_id: body.brand_id, quantity: body.quantity }] : [];
+  if (rawLines.length === 0) return NextResponse.json({ error: "Keranjang masih kosong" }, { status: 400 });
+  if (rawLines.length > ONLINE_MAX_LINES) {
+    return NextResponse.json({ error: `Maksimal ${ONLINE_MAX_LINES} jenis produk per pesanan online.` }, { status: 400 });
   }
-  if (!Number.isInteger(quantity) || quantity < 1 || quantity > ONLINE_MAX_QTY) {
+  const merged = new Map<string, { variant_id: string; brand_id: string; quantity: number }>();
+  for (const l of rawLines as { variant_id?: unknown; brand_id?: unknown; quantity?: unknown }[]) {
+    if (typeof l?.variant_id !== "string" || typeof l?.brand_id !== "string" || !UUID_RE.test(l.variant_id) || !UUID_RE.test(l.brand_id)) {
+      return NextResponse.json({ error: "Produk tidak valid" }, { status: 400 });
+    }
+    const q = l.quantity;
+    if (typeof q !== "number" || !Number.isInteger(q) || q < 1) {
+      return NextResponse.json({ error: "Jumlah tiap produk minimal 1 keping" }, { status: 400 });
+    }
+    const key = `${l.variant_id}|${l.brand_id}`;
+    const prev = merged.get(key);
+    merged.set(key, { variant_id: l.variant_id, brand_id: l.brand_id, quantity: (prev?.quantity ?? 0) + q });
+  }
+  // Urutan keranjang dipakai untuk nomor baris di nota; penguncian memakai urutan tetap (variant, brand)
+  // agar dua pesanan bersamaan tidak saling menunggu (deadlock).
+  const lines = [...merged.values()];
+  const lockOrder = [...lines].sort((a, b) => (a.variant_id + a.brand_id).localeCompare(b.variant_id + b.brand_id));
+  if (lines.some((l) => l.quantity > ONLINE_MAX_QTY)) {
     return NextResponse.json(
-      { error: `Jumlah per pesanan online 1–${ONLINE_MAX_QTY} keping. Untuk jumlah lebih besar, hubungi kami via WhatsApp.` },
+      { error: `Jumlah per produk pada pesanan online 1–${ONLINE_MAX_QTY} keping. Untuk jumlah lebih besar, hubungi kami via WhatsApp.` },
       { status: 400 },
     );
   }
+  const multi = lines.length > 1;
   if (!["pickup", "delivery"].includes(delivery_method)) {
     return NextResponse.json({ error: "Metode pengiriman tidak valid" }, { status: 400 });
   }
@@ -117,34 +142,41 @@ export async function POST(req: NextRequest) {
 
   try {
     const order = await withTransaction(async (tx) => {
-      // Kunci baris harga: snapshot harga + cek & potong stok tanpa balapan.
-      const row = await lockPriceRow(tx, variant_id, brand_id);
-      if (!row) throw new BusinessError("Harga tidak ditemukan untuk kombinasi produk dan brand ini", 404);
-      if (!(Number(row.harga_beli) > 0)) throw new BusinessError("Harga produk ini belum tersedia. Hubungi admin.", 409);
-      // Stok kurang / kosong → pesanan inden: tetap dicatat, stok dipotong nanti saat barang tersedia.
-      // Batas inden per barang (admin, menu Stok): NULL = tanpa batas, 0 = tidak boleh, N = maks. N keping inden aktif.
-      const backorder = row.stock !== null && row.stock < quantity;
-      if (backorder && row.backorder_limit !== null) {
-        const inden = await tx.queryOne<{ n: number }>(
-          `SELECT COALESCE(SUM(quantity), 0)::int AS n FROM orders
-            WHERE variant_id = $1 AND brand_id = $2 AND NOT stock_held AND status IN ('pending', 'confirmed')`,
-          [variant_id, brand_id],
-        );
-        if ((inden?.n ?? 0) + quantity > row.backorder_limit) {
-          throw new BusinessError(
-            row.stock === 0
-              ? "Maaf, stok produk ini sedang kosong dan belum bisa dipesan. Silakan hubungi kami via WhatsApp."
-              : "Jumlah yang dipesan melebihi stok yang tersedia saat ini. Kurangi jumlah atau hubungi kami via WhatsApp.",
+      // Kunci tiap baris harga: snapshot harga + cek & potong stok tanpa balapan.
+      const locked: { variant_id: string; brand_id: string; quantity: number; harga: number; backorder: boolean;
+        row: NonNullable<Awaited<ReturnType<typeof lockPriceRow>>> }[] = [];
+      for (const l of lockOrder) {
+        const row = await lockPriceRow(tx, l.variant_id, l.brand_id);
+        if (!row) throw new BusinessError("Harga tidak ditemukan untuk kombinasi produk dan brand ini", 404);
+        if (!(Number(row.harga_beli) > 0)) throw new BusinessError("Harga produk ini belum tersedia. Hubungi admin.", 409);
+        // Stok kurang / kosong → baris tetap dicatat tanpa memotong stok; dipotong nanti saat barang tersedia.
+        // Batas per barang (admin, menu Stok): NULL = tanpa batas, 0 = sesuai stok, N = maks. N keping melebihi stok.
+        const backorder = row.stock !== null && row.stock < l.quantity;
+        if (backorder && row.backorder_limit !== null) {
+          const inden = await tx.queryOne<{ n: number }>(
+            `SELECT COALESCE(SUM(i.quantity), 0)::int AS n FROM order_items i JOIN orders o ON o.id = i.order_id
+              WHERE i.variant_id = $1 AND i.brand_id = $2 AND NOT i.stock_held AND o.status IN ('pending', 'confirmed')`,
+            [l.variant_id, l.brand_id],
           );
+          if ((inden?.n ?? 0) + l.quantity > row.backorder_limit) {
+            throw new BusinessError(
+              row.stock === 0
+                ? multi
+                  ? "Maaf, salah satu produk di keranjang sedang kosong dan belum bisa dipesan. Hapus produk itu atau hubungi kami via WhatsApp."
+                  : "Maaf, stok produk ini sedang kosong dan belum bisa dipesan. Silakan hubungi kami via WhatsApp."
+                : multi
+                  ? "Jumlah salah satu produk di keranjang melebihi stok yang tersedia saat ini. Kurangi jumlahnya atau hubungi kami via WhatsApp."
+                  : "Jumlah yang dipesan melebihi stok yang tersedia saat ini. Kurangi jumlah atau hubungi kami via WhatsApp.",
+            );
+          }
         }
+        locked.push({ ...l, harga: Number(row.harga_beli), backorder, row });
       }
+      const priced = lines.map((l) => locked.find((x) => x.variant_id === l.variant_id && x.brand_id === l.brand_id)!);
 
-      const totalHarga = row.harga_beli * quantity;
+      const totalHarga = priced.reduce((s, l) => s + l.harga * l.quantity, 0);
+      const allHeld = priced.every((l) => !l.backorder);
       const values = [
-        variant_id,
-        brand_id,
-        quantity,
-        row.harga_beli,
         totalHarga,
         buyer_name.trim(),
         normalizePhone(buyer_phone),
@@ -168,18 +200,26 @@ export async function POST(req: NextRequest) {
         }
         await tx.query("SAVEPOINT insert_order");
         try {
-          const created = await tx.queryOne<{ order_number: string }>(
+          const created = await tx.queryOne<{ id: string; order_number: string }>(
             `INSERT INTO orders (
-               order_number, variant_id, brand_id, quantity, harga_beli, total_harga,
+               order_number, total_harga,
                buyer_name, buyer_phone, buyer_email, delivery_method,
                delivery_address, delivery_city, delivery_postal_code, payment_method, notes,
                kode_unik, total_transfer, stock_held
-             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
              RETURNING id, order_number, total_harga, kode_unik, total_transfer, ongkir, total_bayar, payment_method, delivery_method, status, NOT stock_held AS backorder`,
-            [generateOrderNumber(), ...values, kodeUnik, kodeUnik === null ? null : totalHarga + kodeUnik, !backorder],
+            [generateOrderNumber(), ...values, kodeUnik, kodeUnik === null ? null : totalHarga + kodeUnik, allHeld],
           );
           await tx.query("RELEASE SAVEPOINT insert_order");
-          if (!backorder) await changeStock(tx, row, -quantity, "order", created!.order_number);
+          let line = 0;
+          for (const l of priced) {
+            await tx.query(
+              `INSERT INTO order_items (order_id, line, variant_id, brand_id, quantity, harga_beli, subtotal, stock_held)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+              [created!.id, ++line, l.variant_id, l.brand_id, l.quantity, l.harga, l.harga * l.quantity, !l.backorder],
+            );
+            if (!l.backorder) await changeStock(tx, l.row, -l.quantity, "order", created!.order_number);
+          }
           return created;
         } catch (err) {
           await tx.query("ROLLBACK TO SAVEPOINT insert_order");

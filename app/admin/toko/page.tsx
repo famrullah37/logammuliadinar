@@ -48,8 +48,14 @@ const inputCls = "mt-1 w-full px-3 py-2.5 border border-[#908974]/40 rounded-lg 
 const labelCls = "block text-xs font-semibold text-gray-600";
 const WALK_IN = "Pelanggan toko";
 
+/** Maks. jenis produk per nota (sama dengan server). */
+const MAX_LINES = 30;
+
+/** Satu baris keranjang kasir: id baris harga, jumlah, harga khusus (admin, opsional). */
+interface CartLine { id: string; quantity: number; customPrice: string }
+
 const EMPTY = {
-  quantity: 1, customPrice: "", name: "", phone: "", email: "", notes: "",
+  name: "", phone: "", email: "", notes: "",
   method: "cash" as Method, paid: "", bank: "", accountNumber: "", accountHolder: "",
   hasCertificate: true, hasPackaging: true,
 };
@@ -77,7 +83,7 @@ export default function StorePosPage() {
   const [kind, setKind] = useState<Kind>("sale");
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("Semua");
-  const [selectedId, setSelectedId] = useState("");
+  const [cart, setCart] = useState<CartLine[]>([]);
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState<Done | null>(null);
@@ -125,40 +131,56 @@ export default function StorePosPage() {
       (!q || `${r.product_name} ${r.type_name} ${r.brand_name}`.toLowerCase().includes(q)));
   }, [rows, query, category, isSale]);
 
-  const selected = rows.find((r) => r.id === selectedId) ?? null;
-  const todayPrice = selected ? priceOf(selected) : 0;
-  const unit = isAdmin && Number(form.customPrice) > 0 ? Number(form.customPrice) : todayPrice;
-  const total = selected ? unit * form.quantity : 0;
-  const maxQty = isSale && selected?.stock != null ? selected.stock : 1000;
+  // Keranjang: baris yang produknya masih ada di daftar.
+  const lines = cart.flatMap((c) => {
+    const row = rows.find((r) => r.id === c.id);
+    return row ? [{ ...c, row }] : [];
+  });
+  const unitOf = (l: (typeof lines)[number]) => (isAdmin && Number(l.customPrice) > 0 ? Number(l.customPrice) : priceOf(l.row));
+  const maxQtyOf = (r: StockRow) => (isSale && r.stock != null ? r.stock : 1000);
+  const total = lines.reduce((s, l) => s + unitOf(l) * l.quantity, 0);
+  const pieces = lines.reduce((s, l) => s + l.quantity, 0);
+  const hasCart = lines.length > 0;
   const paid = Number(form.paid);
   const change = isSale && form.method === "cash" && paid > 0 ? paid - total : null;
   const set = <K extends keyof typeof EMPTY>(k: K, v: (typeof EMPTY)[K]) => setForm((f) => ({ ...f, [k]: v }));
 
+  /** Ketuk produk: masuk keranjang, ketuk lagi = jumlah +1. */
   const pick = (r: StockRow) => {
     if (isSale && r.stock === 0) { toast.error("Stok habis"); return; }
     setDone(null);
-    if (r.id === selectedId) { set("quantity", Math.min(form.quantity + 1, isSale && r.stock != null ? r.stock : 1000)); return; }
-    setSelectedId(r.id);
-    setForm((f) => ({ ...f, quantity: 1, customPrice: "", paid: "" }));
+    setCart((c) => {
+      const i = c.findIndex((x) => x.id === r.id);
+      if (i >= 0) return c.map((x, j) => (j === i ? { ...x, quantity: Math.min(x.quantity + 1, maxQtyOf(r)) } : x));
+      if (c.length >= MAX_LINES) { toast.error(`Maksimal ${MAX_LINES} jenis produk per nota`); return c; }
+      return [...c, { id: r.id, quantity: 1, customPrice: "" }];
+    });
+    set("paid", "");
   };
+  const setLine = (id: string, patch: Partial<CartLine>) => setCart((c) => c.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+  const removeLine = (id: string) => setCart((c) => c.filter((x) => x.id !== id));
   const switchKind = (k: Kind) => {
     setKind(k);
     setDone(null);
-    setSelectedId("");
+    setCart([]);
     setForm(EMPTY);
   };
-  const clear = () => { setSelectedId(""); setForm(EMPTY); };
+  const clear = () => { setCart([]); setForm(EMPTY); };
 
   // S-15: satu kunci per transaksi; dipakai ulang bila dikirim ulang, diganti setelah berhasil.
   const idemKey = useRef<string>("");
   const submit = async () => {
-    if (!selected) { toast.error("Pilih produk"); return; }
-    if (!(todayPrice > 0) && !(isAdmin && Number(form.customPrice) > 0)) { toast.error("Harga produk ini belum diisi"); return; }
+    if (!hasCart) { toast.error("Pilih produk"); return; }
+    const noPrice = lines.find((l) => !(unitOf(l) > 0));
+    if (noPrice) { toast.error(`Harga ${noPrice.row.product_name} ${noPrice.row.type_name} belum diisi`); return; }
     if (isSale && form.method === "cash" && paid > 0 && paid < total) { toast.error("Uang diterima kurang dari total"); return; }
     const name = form.name.trim() || WALK_IN;
     if (!isSale && !form.name.trim()) { toast.error("Nama penjual wajib diisi untuk buyback"); return; }
     const label = isSale ? "penjualan" : "buyback";
-    if (!window.confirm(`Simpan ${label} ${selected.product_name} ${selected.type_name} × ${form.quantity} = ${formatRupiah(total)}?`)) return;
+    const summary = lines.length === 1
+      ? `${lines[0].row.product_name} ${lines[0].row.type_name} × ${lines[0].quantity}`
+      : `${lines.length} produk (${pieces} keping)`;
+    if (!window.confirm(`Simpan ${label} ${summary} = ${formatRupiah(total)}?`)) return;
     try {
       setSaving(true);
       const res = await api<{ number: string; receipt_number: string | null; receipt_token: string | null; total: number }>(
@@ -168,9 +190,11 @@ export default function StorePosPage() {
           headers: { "Idempotency-Key": (idemKey.current ||= crypto.randomUUID()) },
           body: {
             kind,
-            price_id: selected.id,
-            quantity: form.quantity,
-            unit_price: isAdmin && Number(form.customPrice) > 0 ? Number(form.customPrice) : undefined,
+            items: lines.map((l) => ({
+              price_id: l.id,
+              quantity: l.quantity,
+              unit_price: isAdmin && Number(l.customPrice) > 0 ? Number(l.customPrice) : undefined,
+            })),
             name,
             phone: form.phone,
             email: form.email,
@@ -247,7 +271,7 @@ export default function StorePosPage() {
       </header>
       <AdminNav />
 
-      <main className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 ${selected ? "pb-28 lg:pb-6" : ""}`}>
+      <main className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 ${hasCart ? "pb-28 lg:pb-6" : ""}`}>
         {done && (
           <div className="rounded-2xl border-2 border-emerald-600/40 bg-emerald-50 p-5 flex flex-wrap items-center justify-between gap-4">
             <div>
@@ -313,7 +337,8 @@ export default function StorePosPage() {
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
                 {visible.map((r) => {
                   const soldOut = isSale && r.stock === 0;
-                  const active = r.id === selectedId;
+                  const inCart = cart.find((c) => c.id === r.id);
+                  const active = !!inCart;
                   return (
                     <button key={r.id} type="button" onClick={() => pick(r)} disabled={soldOut} aria-pressed={active}
                       className={`flex min-h-[132px] flex-col rounded-2xl border-2 bg-white p-4 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${
@@ -321,7 +346,14 @@ export default function StorePosPage() {
                           ? accent === "emerald" ? "border-emerald-600 ring-4 ring-emerald-600/15" : "border-[#ce9233] ring-4 ring-[#ce9233]/20"
                           : "border-transparent shadow-sm hover:border-[#908974]/40"
                       }`}>
-                      <span className="text-xs font-semibold uppercase tracking-wide text-gray-400">{r.brand_name}</span>
+                      <span className="flex items-start justify-between gap-2 text-xs font-semibold uppercase tracking-wide text-gray-400">
+                        {r.brand_name}
+                        {inCart && (
+                          <span className={`rounded-full px-2 py-0.5 text-[11px] normal-case tracking-normal text-white ${accent === "emerald" ? "bg-emerald-600" : "bg-[#ce9233]"}`}>
+                            ×{inCart.quantity}
+                          </span>
+                        )}
+                      </span>
                       <span className="mt-0.5 font-bold leading-snug text-gray-900">{r.type_name}</span>
                       <span className="text-xs text-gray-500">{r.product_name} · {formatGram(r.weight)}</span>
                       <span className="mt-auto pt-2 font-bold tabular-nums text-[#1c424f]">
@@ -343,44 +375,52 @@ export default function StorePosPage() {
           <aside id="pos-panel" className={`scroll-mt-4 rounded-2xl border-2 bg-white p-5 space-y-4 lg:sticky lg:top-4 ${isSale ? "border-emerald-600/30" : "border-[#ce9233]/40"}`}>
             <h2 className="font-bold text-gray-900">{isSale ? "Penjualan" : "Buyback"}</h2>
 
-            {!selected ? (
-              <p className="rounded-xl bg-[#f7f4ed] p-6 text-center text-sm text-gray-500">Ketuk produk di sebelah kiri.</p>
+            {!hasCart ? (
+              <p className="rounded-xl bg-[#f7f4ed] p-6 text-center text-sm text-gray-500">Ketuk produk di sebelah kiri. Ketuk lagi untuk menambah jumlah.</p>
             ) : (
               <>
-                <div className="rounded-xl bg-[#f7f4ed] p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-bold text-gray-900">{selected.product_name} {selected.type_name}</p>
-                      <p className="text-xs text-gray-500">{selected.brand_name} · {formatGram(selected.weight)}</p>
-                    </div>
-                    <button type="button" onClick={clear} aria-label="Batalkan pilihan" className="text-gray-400 hover:text-red-600">
-                      <X size={18} />
-                    </button>
-                  </div>
-                  <div className="mt-3 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      <button type="button" aria-label="Kurangi" onClick={() => set("quantity", Math.max(1, form.quantity - 1))}
-                        className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#908974]/40 bg-white hover:bg-[#f2ece0]">
-                        <Minus size={18} />
-                      </button>
-                      <input type="number" min={1} max={maxQty} value={form.quantity} aria-label="Jumlah keping"
-                        onChange={(e) => set("quantity", Math.min(maxQty, Math.max(1, Math.floor(Number(e.target.value) || 1))))}
-                        className="h-10 w-16 rounded-lg border border-[#908974]/40 text-center font-bold tabular-nums" />
-                      <button type="button" aria-label="Tambah" onClick={() => set("quantity", Math.min(maxQty, form.quantity + 1))}
-                        className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#908974]/40 bg-white hover:bg-[#f2ece0]">
-                        <Plus size={18} />
-                      </button>
-                    </div>
-                    <span className="text-sm tabular-nums text-gray-600">@ {formatRupiah(unit)}</span>
-                  </div>
-                  {isAdmin && (
-                    <label className="mt-3 block text-xs font-semibold text-gray-600">
-                      Harga khusus / keping <span className="font-normal text-gray-400">(admin, opsional)</span>
-                      <input type="number" min={1} step={1} value={form.customPrice} placeholder={String(todayPrice)}
-                        onChange={(e) => set("customPrice", e.target.value)} className={inputCls} />
-                    </label>
-                  )}
-                </div>
+                <ul className="space-y-2">
+                  {lines.map((l) => (
+                    <li key={l.id} className="rounded-xl bg-[#f7f4ed] p-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-bold leading-snug text-gray-900">{l.row.product_name} {l.row.type_name}</p>
+                          <p className="text-xs text-gray-500">{l.row.brand_name} · {formatGram(l.row.weight)}</p>
+                        </div>
+                        <button type="button" onClick={() => removeLine(l.id)} aria-label={`Hapus ${l.row.type_name}`} className="text-gray-400 hover:text-red-600">
+                          <X size={18} />
+                        </button>
+                      </div>
+                      <div className="mt-2 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-1.5">
+                          <button type="button" aria-label="Kurangi" onClick={() => setLine(l.id, { quantity: Math.max(1, l.quantity - 1) })}
+                            className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#908974]/40 bg-white hover:bg-[#f2ece0]">
+                            <Minus size={16} />
+                          </button>
+                          <input type="number" min={1} max={maxQtyOf(l.row)} value={l.quantity} aria-label="Jumlah keping"
+                            onChange={(e) => setLine(l.id, { quantity: Math.min(maxQtyOf(l.row), Math.max(1, Math.floor(Number(e.target.value) || 1))) })}
+                            className="h-9 w-14 rounded-lg border border-[#908974]/40 text-center font-bold tabular-nums" />
+                          <button type="button" aria-label="Tambah" onClick={() => setLine(l.id, { quantity: Math.min(maxQtyOf(l.row), l.quantity + 1) })}
+                            className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#908974]/40 bg-white hover:bg-[#f2ece0]">
+                            <Plus size={16} />
+                          </button>
+                        </div>
+                        <span className="text-right text-sm tabular-nums">
+                          <span className="block text-xs text-gray-500">@ {formatRupiah(unitOf(l))}</span>
+                          <span className="font-semibold text-gray-900">{formatRupiah(unitOf(l) * l.quantity)}</span>
+                        </span>
+                      </div>
+                      {isAdmin && (
+                        <label className="mt-2 block text-xs font-semibold text-gray-600">
+                          Harga khusus / keping <span className="font-normal text-gray-400">(admin, opsional)</span>
+                          <input type="number" min={1} step={1} value={l.customPrice} placeholder={String(priceOf(l.row))}
+                            onChange={(e) => setLine(l.id, { customPrice: e.target.value })} className={inputCls} />
+                        </label>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                <button type="button" onClick={clear} className="text-xs font-semibold text-gray-500 hover:text-red-600">Kosongkan keranjang</button>
 
                 <div className="flex items-baseline justify-between border-y border-[#f2ece0] py-3">
                   <span className="text-sm text-gray-600">Total {isSale ? "bayar" : "dibayarkan"}</span>
@@ -496,12 +536,12 @@ export default function StorePosPage() {
         </div>
 
         {/* ── HP/tablet: ringkasan + tombol bayar menempel di bawah ── */}
-        {selected && (
+        {hasCart && (
           <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#908974]/30 bg-white/95 px-4 py-3 shadow-[0_-4px_16px_rgba(0,0,0,0.08)] backdrop-blur lg:hidden print:hidden">
             <div className="mx-auto flex max-w-3xl items-center gap-3">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-gray-900">
-                  {selected.type_name} · {selected.brand_name} × {form.quantity}
+                  {lines.length === 1 ? `${lines[0].row.type_name} · ${lines[0].row.brand_name} × ${lines[0].quantity}` : `${lines.length} produk · ${pieces} keping`}
                 </p>
                 <p className="text-lg font-bold tabular-nums text-[#1c424f]">{formatRupiah(total)}</p>
               </div>

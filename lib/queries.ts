@@ -16,17 +16,36 @@ export const PRICE_SELECT = `
     JOIN products p ON p.id = v.product_id
 `;
 
+/** Baris produk satu pesanan (keranjang), urut baris, dengan nama produk & brand. */
+export const ORDER_ITEMS_JSON = (alias: string) => `
+  (SELECT COALESCE(json_agg(json_build_object(
+            'id', i.id, 'line', i.line, 'variant_id', i.variant_id, 'brand_id', i.brand_id,
+            'quantity', i.quantity, 'harga_beli', i.harga_beli, 'subtotal', i.subtotal, 'stock_held', i.stock_held,
+            'product_name', p.name, 'type_name', v.type_name, 'weight', v.weight, 'purity', v.purity, 'brand_name', b.name
+          ) ORDER BY i.line), '[]'::json)
+     FROM order_items i
+     JOIN product_variants v ON v.id = i.variant_id
+     JOIN products p ON p.id = v.product_id
+     JOIN brands b ON b.id = i.brand_id
+    WHERE i.order_id = ${alias}.id)`;
+
+/** Baris produk satu transaksi buyback. */
+export const BUYBACK_ITEMS_JSON = (alias: string) => `
+  (SELECT COALESCE(json_agg(json_build_object(
+            'id', i.id, 'line', i.line, 'variant_id', i.variant_id, 'brand_id', i.brand_id,
+            'quantity', i.quantity, 'harga_buyback', i.harga_buyback, 'subtotal', i.subtotal,
+            'product_name', p.name, 'type_name', v.type_name, 'weight', v.weight, 'purity', v.purity, 'brand_name', b.name
+          ) ORDER BY i.line), '[]'::json)
+     FROM buyback_items i
+     JOIN product_variants v ON v.id = i.variant_id
+     JOIN products p ON p.id = v.product_id
+     JOIN brands b ON b.id = i.brand_id
+    WHERE i.buyback_id = ${alias}.id)`;
+
+// Pesanan + daftar item (keranjang). Kolom produk lama di orders hanya untuk data lama.
 export const ORDER_SELECT = `
-  SELECT o.*,
-         json_build_object(
-           'type_name', v.type_name, 'weight', v.weight,
-           'products', json_build_object('name', p.name)
-         ) AS product_variants,
-         json_build_object('name', b.name) AS brands
+  SELECT o.*, ${ORDER_ITEMS_JSON("o")} AS items
     FROM orders o
-    JOIN product_variants v ON v.id = o.variant_id
-    JOIN products p ON p.id = v.product_id
-    JOIN brands b ON b.id = o.brand_id
 `;
 
 /** Kolom jejak audit untuk daftar admin: nama pembuat (transaksi toko) & pengubah status terakhir. */

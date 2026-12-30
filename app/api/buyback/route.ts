@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomInt } from "node:crypto";
-import { PG, pgErrorCode, queryOne } from "@/lib/db";
+import { PG, pgErrorCode, queryOne, withTransaction } from "@/lib/db";
 import { UUID_RE } from "@/lib/queries";
 import { rateLimit } from "@/lib/rate-limit";
 import { isValidEmail, isValidPhone, LIMITS, normalizePhone, tooLong } from "@/lib/validate";
@@ -92,10 +92,6 @@ export async function POST(req: NextRequest) {
     }
 
     const values = [
-      variant_id,
-      brand_id,
-      quantity,
-      price.harga_buyback,
       price.harga_buyback * quantity!,
       seller_name,
       normalizePhone(seller_phone),
@@ -112,15 +108,24 @@ export async function POST(req: NextRequest) {
 
     for (let attempt = 1; ; attempt++) {
       try {
-        const request = await queryOne(
-          `INSERT INTO buyback_requests (
-             request_number, variant_id, brand_id, quantity, harga_buyback, total_estimasi,
-             seller_name, seller_phone, seller_email, has_certificate, has_packaging,
-             handover_method, notes, payout_method, seller_bank, seller_account_number, seller_account_holder
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
-           RETURNING request_number, harga_buyback, total_estimasi, quantity, status`,
-          [generateRequestNumber(), ...values],
-        );
+        // Header + satu baris produk (formulir online satu produk; kasir bisa banyak produk per nota).
+        const request = await withTransaction(async (tx) => {
+          const r = await tx.queryOne<{ id: string; request_number: string; total_estimasi: number; status: string }>(
+            `INSERT INTO buyback_requests (
+               request_number, total_estimasi,
+               seller_name, seller_phone, seller_email, has_certificate, has_packaging,
+               handover_method, notes, payout_method, seller_bank, seller_account_number, seller_account_holder
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+             RETURNING id, request_number, total_estimasi, status`,
+            [generateRequestNumber(), ...values],
+          );
+          await tx.query(
+            `INSERT INTO buyback_items (buyback_id, line, variant_id, brand_id, quantity, harga_buyback, subtotal)
+             VALUES ($1, 1, $2, $3, $4, $5, $6)`,
+            [r!.id, variant_id, brand_id, quantity, price.harga_buyback, price.harga_buyback * quantity!],
+          );
+          return { request_number: r!.request_number, harga_buyback: price.harga_buyback, total_estimasi: r!.total_estimasi, quantity, status: r!.status };
+        });
         return NextResponse.json({ success: true, request }, { status: 201 });
       } catch (err) {
         if (pgErrorCode(err) === PG.UNIQUE_VIOLATION && attempt < MAX_ATTEMPTS) continue;

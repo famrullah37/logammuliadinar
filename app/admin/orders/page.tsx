@@ -9,6 +9,7 @@ import type { Order, OrderStatus } from "@/lib/types";
 import toast from "react-hot-toast";
 import { paymentLabel } from "@/lib/labels";
 import { useMe } from "@/components/admin/useMe";
+import ItemLines, { itemsTitle } from "@/components/ItemLines";
 
 const formatRupiah = (v: number) => `Rp ${v.toLocaleString("id-ID")}`;
 
@@ -16,6 +17,7 @@ const formatRupiah = (v: number) => `Rp ${v.toLocaleString("id-ID")}`;
 const billMessage = (o: Order) => {
   const lines = [
     `Assalamu'alaikum ${o.buyer_name}, terima kasih atas pesanan ${o.order_number} di Logam Mulia Dinar.`,
+    ...(o.items ?? []).map((i) => `- ${i.product_name} ${i.type_name} ${i.brand_name} × ${i.quantity} = ${formatRupiah(Number(i.subtotal))}`),
     `Harga barang: ${formatRupiah(o.total_harga)}`,
   ];
   if (o.delivery_method === "delivery") lines.push(`Ongkos kirim: ${o.ongkir ? formatRupiah(o.ongkir) : "Gratis"}`);
@@ -170,7 +172,7 @@ export default function AdminOrdersPage() {
         ) : (
           <div className="space-y-4">
             {orders.map((order) => {
-              const pv = order.product_variants as ({ type_name: string; weight: number; products: { name: string } | null }) | undefined;
+              const lines = (order.items ?? []).map((i) => ({ ...i, unit: Number(i.harga_beli), subtotal: Number(i.subtotal) }));
               return (
                 <div key={order.id} className="bg-white rounded-2xl border border-[#908974]/30 shadow-sm p-5 sm:p-6">
                   <div className="flex flex-wrap items-start justify-between gap-4 mb-4">
@@ -182,10 +184,10 @@ export default function AdminOrdersPage() {
                         )}
                         {order.invoice_number && <span className="ml-2 text-[#1c424f]">· Nota {order.invoice_number}</span>}
                       </p>
-                      <p className="font-bold text-gray-900 mt-0.5">
-                        {pv?.products?.name} — {pv?.type_name} ({pv?.weight} gram)
-                      </p>
-                      <p className="text-sm text-gray-500">{order.brands?.name} · {order.quantity} pcs</p>
+                      <p className="font-bold text-gray-900 mt-0.5">{itemsTitle(lines)}</p>
+                      {lines.length === 1 && (
+                        <p className="text-sm text-gray-500">{lines[0].brand_name} · {lines[0].quantity} pcs</p>
+                      )}
                       {(order.created_by_name || order.status_by_name) && (
                         <p className="text-[11px] text-gray-400">
                           {order.created_by_name && <>Dibuat oleh {order.created_by_name}</>}
@@ -243,6 +245,10 @@ export default function AdminOrdersPage() {
                       <p className="text-gray-800">{paymentLabel(order.payment_method)}</p>
                     </div>
                   </div>
+
+                  {lines.length > 1 && (
+                    <div className="mb-4"><ItemLines lines={lines} showStock /></div>
+                  )}
 
                   {order.notes && (
                     <p className="text-xs text-gray-500 bg-[#f7f4ed] rounded-lg px-3 py-2 mb-4">

@@ -33,11 +33,12 @@ export async function GET() {
       ),
       // Barang dipesan tapi pesanan belum selesai: dinilai dengan harga jual hari ini.
       queryOne<{ keping: number; nilai: number; pesanan: number }>(
-        `SELECT COALESCE(SUM(o.quantity), 0)::int AS keping,
-                COALESCE(SUM(o.quantity * pr.harga_beli), 0) AS nilai,
-                count(*)::int AS pesanan
+        `SELECT COALESCE(SUM(i.quantity), 0)::int AS keping,
+                COALESCE(SUM(i.quantity * pr.harga_beli), 0) AS nilai,
+                count(DISTINCT o.id)::int AS pesanan
            FROM orders o
-           JOIN prices pr ON pr.variant_id = o.variant_id AND pr.brand_id = o.brand_id
+           JOIN order_items i ON i.order_id = o.id AND i.stock_held
+           JOIN prices pr ON pr.variant_id = i.variant_id AND pr.brand_id = i.brand_id
           WHERE o.status IN ('pending', 'confirmed') AND pr.stock IS NOT NULL`,
       ),
       queryOne(

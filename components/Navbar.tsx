@@ -3,7 +3,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Menu, MessageCircle, X } from "lucide-react";
+import { Menu, MessageCircle, ShoppingBag, X } from "lucide-react";
+import { useCart } from "@/lib/cart";
 import { whatsappLink } from "@/lib/site";
 
 const LINKS = [
@@ -28,6 +29,7 @@ export default function Navbar({ solid: alwaysSolid = false }: { solid?: boolean
   }, []);
 
   const solid = alwaysSolid || scrolled || isOpen;
+  const cartCount = useCart().length;
 
   return (
     <nav
@@ -53,6 +55,7 @@ export default function Navbar({ solid: alwaysSolid = false }: { solid?: boolean
                 {l.label}
               </Link>
             ))}
+            <CartLink count={cartCount} />
             <a
               href={whatsappLink()}
               target="_blank"
@@ -64,6 +67,8 @@ export default function Navbar({ solid: alwaysSolid = false }: { solid?: boolean
             </a>
           </div>
 
+          <div className="md:hidden flex items-center gap-1">
+          <CartLink count={cartCount} />
           <button
             onClick={() => setIsOpen((o) => !o)}
             className="md:hidden p-2 -mr-2 rounded-lg text-white/90 hover:text-white hover:bg-white/10 transition"
@@ -72,6 +77,7 @@ export default function Navbar({ solid: alwaysSolid = false }: { solid?: boolean
           >
             {isOpen ? <X size={24} /> : <Menu size={24} />}
           </button>
+          </div>
         </div>
 
         {isOpen && (
@@ -99,5 +105,23 @@ export default function Navbar({ solid: alwaysSolid = false }: { solid?: boolean
         )}
       </div>
     </nav>
+  );
+}
+
+/** Ikon keranjang → checkout, dengan jumlah jenis produk. */
+function CartLink({ count }: { count: number }) {
+  return (
+    <Link
+      href="/checkout"
+      aria-label={count ? `Keranjang, ${count} produk` : "Keranjang kosong"}
+      className="relative inline-flex items-center justify-center rounded-full p-2.5 text-white/85 transition hover:bg-white/10 hover:text-white"
+    >
+      <ShoppingBag size={21} />
+      {count > 0 && (
+        <span className="absolute -right-0.5 -top-0.5 inline-flex min-w-5 items-center justify-center rounded-full bg-brand-gold px-1.5 py-0.5 text-[11px] font-bold leading-none text-white">
+          {count}
+        </span>
+      )}
+    </Link>
   );
 }

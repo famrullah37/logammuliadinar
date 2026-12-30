@@ -65,13 +65,29 @@ export type DeliveryMethod = "pickup" | "delivery";
 export type PaymentMethod = "transfer" | "cod" | "cash";
 export type Channel = "online" | "store";
 
-export interface Order {
+/** Satu baris produk di keranjang / pesanan. */
+export interface OrderItem {
   id: string;
-  order_number: string;
+  line: number;
   variant_id: string;
   brand_id: string;
   quantity: number;
   harga_beli: number;
+  subtotal: number;
+  /** false = baris melebihi stok saat dipesan (stok belum dipotong) */
+  stock_held: boolean;
+  product_name: string;
+  type_name: string;
+  weight: number;
+  purity: string;
+  brand_name: string;
+}
+
+export interface Order {
+  id: string;
+  order_number: string;
+  /** daftar produk (keranjang) */
+  items: OrderItem[];
   total_harga: number;
   buyer_name: string;
   buyer_phone: string | null;
@@ -105,14 +121,21 @@ export interface Order {
   receipt_token?: string | null;
   completed_at?: string | null;
   created_at?: string;
-  product_variants?: ProductVariant;
-  brands?: Brand;
 }
 
-export interface CreateOrderPayload {
+/** Satu baris keranjang yang dikirim pembeli (harga ditentukan server). */
+export interface CartLine {
   variant_id: string;
   brand_id: string;
   quantity: number;
+}
+
+export interface CreateOrderPayload {
+  /** keranjang (1–10 produk). Bentuk lama satu produk (variant_id/brand_id/quantity) tetap diterima. */
+  items?: CartLine[];
+  variant_id?: string;
+  brand_id?: string;
+  quantity?: number;
   buyer_name: string;
   buyer_phone: string;
   buyer_email?: string;
@@ -126,13 +149,26 @@ export interface CreateOrderPayload {
 
 export type HandoverMethod = "store" | "shipping";
 
-export interface BuybackRequest {
+export interface BuybackItem {
   id: string;
-  request_number: string;
+  line: number;
   variant_id: string;
   brand_id: string;
   quantity: number;
   harga_buyback: number;
+  subtotal: number;
+  product_name: string;
+  type_name: string;
+  weight: number;
+  purity: string;
+  brand_name: string;
+}
+
+export interface BuybackRequest {
+  id: string;
+  request_number: string;
+  /** daftar produk yang dibeli kembali */
+  items: BuybackItem[];
   total_estimasi: number;
   total_final?: number | null;
   seller_name: string;
@@ -154,6 +190,4 @@ export interface BuybackRequest {
   receipt_token?: string | null;
   completed_at?: string | null;
   created_at?: string;
-  product_variants?: { type_name: string; weight: number; products: { name: string } | null };
-  brands?: { name: string };
 }

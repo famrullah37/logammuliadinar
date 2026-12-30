@@ -59,14 +59,25 @@ export function setOrderStatus(id: string, status: TxStatus, actor: Actor | null
   return withTransaction((tx) => applyOrderStatus(tx, id, status, actor));
 }
 
+/** Baris produk pesanan, dikunci untuk perubahan status (urut harga agar tidak saling menunggu). */
+interface LockedOrderItem { id: string; variant_id: string; brand_id: string; quantity: number; stock_held: boolean; label: string }
+async function lockOrderItems(tx: Tx, orderId: string): Promise<LockedOrderItem[]> {
+  return tx.query<LockedOrderItem>(
+    `SELECT i.id, i.variant_id, i.brand_id, i.quantity, i.stock_held, b.name || ' ' || p.name || ' ' || v.type_name AS label
+       FROM order_items i
+       JOIN product_variants v ON v.id = i.variant_id JOIN products p ON p.id = v.product_id JOIN brands b ON b.id = i.brand_id
+      WHERE i.order_id = $1 ORDER BY i.variant_id, i.brand_id FOR UPDATE OF i`,
+    [orderId],
+  );
+}
+
 /** Versi setOrderStatus di dalam transaksi yang sudah berjalan (dipakai juga oleh transaksi toko). */
 export async function applyOrderStatus(tx: Tx, id: string, status: TxStatus, actor: Actor | null = null): Promise<StatusResult | null> {
   const old = await tx.queryOne<{
-    status: TxStatus; order_number: string; variant_id: string; brand_id: string;
-    quantity: number; total_bayar: number; total_harga: number; delivery_method: string; ongkir: number | null;
-    channel: string; payment_method: string; stock_held: boolean;
+    status: TxStatus; order_number: string; total_bayar: number; total_harga: number; delivery_method: string; ongkir: number | null;
+    channel: string; payment_method: string;
   }>(
-    "SELECT status, order_number, variant_id, brand_id, quantity, total_bayar, total_harga, delivery_method, ongkir, channel, payment_method, stock_held FROM orders WHERE id = $1 FOR UPDATE",
+    "SELECT status, order_number, total_bayar, total_harga, delivery_method, ongkir, channel, payment_method FROM orders WHERE id = $1 FOR UPDATE",
     [id],
   );
   if (!old) return null;
@@ -80,26 +91,33 @@ export async function applyOrderStatus(tx: Tx, id: string, status: TxStatus, act
     if (status === "completed" && old.delivery_method === "delivery" && old.ongkir === null) {
       throw new BusinessError("Isi ongkos kirim terlebih dahulu sebelum menyelesaikan pesanan (isi 0 bila gratis ongkir).");
     }
-    // Stok mengikuti stock_held (false = pesanan inden, stok belum dipotong):
+    // Stok per baris mengikuti stock_held (false = baris melebihi stok, stok belum dipotong):
     // - batal: stok yang ditahan dikembalikan
-    // - selesai: stok wajib dipotong (inden ditolak bila barang belum cukup)
-    // - menunggu / dikonfirmasi: stok dipotong bila cukup; bila tidak, tetap inden
-    const row = await lockPriceRow(tx, old.variant_id, old.brand_id);
-    let held = old.stock_held;
-    if (!isActive(status) && held) {
-      await changeStock(tx, row, old.quantity, "order_cancel", old.order_number);
-      held = false;
-    } else if (isActive(status) && !held) {
-      const enough = !row || row.stock === null || row.stock >= old.quantity;
-      if (status === "completed" && !enough) {
-        throw new BusinessError("Stok belum cukup untuk pesanan inden ini. Tambahkan stok (Masuk dari pusat) terlebih dahulu.");
+    // - selesai: stok semua baris wajib terpotong (ditolak bila ada barang yang belum cukup)
+    // - menunggu / dikonfirmasi: stok dipotong bila cukup; bila tidak, baris tetap menunggu stok
+    const items = await lockOrderItems(tx, id);
+    let allHeld = true;
+    for (const it of items) {
+      const row = await lockPriceRow(tx, it.variant_id, it.brand_id);
+      let held = it.stock_held;
+      if (!isActive(status) && held) {
+        await changeStock(tx, row, it.quantity, "order_cancel", old.order_number);
+        held = false;
+      } else if (isActive(status) && !held) {
+        const enough = !row || row.stock === null || row.stock >= it.quantity;
+        if (status === "completed" && !enough) {
+          throw new BusinessError(`Stok ${it.label} belum cukup untuk pesanan ini. Tambahkan stok (Set / Masuk dari pusat) terlebih dahulu.`);
+        }
+        if (enough) {
+          await changeStock(tx, row, -it.quantity, "order", old.order_number);
+          held = true;
+        }
       }
-      if (enough) {
-        await changeStock(tx, row, -old.quantity, "order", old.order_number);
-        held = true;
-      }
+      if (held !== it.stock_held) await tx.query("UPDATE order_items SET stock_held = $1 WHERE id = $2", [held, it.id]);
+      allHeld &&= held;
     }
-    if (held !== old.stock_held) await tx.query("UPDATE orders SET stock_held = $1 WHERE id = $2", [held, id]);
+    // Ringkasan di header (dipakai daftar & pembatalan otomatis): true bila semua baris sudah memotong stok.
+    await tx.query("UPDATE orders SET stock_held = $1 WHERE id = $2", [isActive(status) ? allHeld : true, id]);
     const amount = old.total_bayar;
     if (status === "completed") {
       await addAutoCash(tx, "in", amount, "penjualan", `Penjualan ${old.order_number}`, old.order_number);
@@ -131,10 +149,9 @@ export async function applyBuybackStatus(
   tx: Tx, id: string, status: TxStatus, totalFinal?: number, actor: Actor | null = null,
 ): Promise<StatusResult | null> {
   const old = await tx.queryOne<{
-    status: TxStatus; request_number: string; variant_id: string; brand_id: string;
-    quantity: number; total_estimasi: number; total_final: number | null;
+    status: TxStatus; request_number: string; total_estimasi: number; total_final: number | null;
   }>(
-    "SELECT status, request_number, variant_id, brand_id, quantity, total_estimasi, total_final FROM buyback_requests WHERE id = $1 FOR UPDATE",
+    "SELECT status, request_number, total_estimasi, total_final FROM buyback_requests WHERE id = $1 FOR UPDATE",
     [id],
   );
   if (!old) return null;
@@ -142,6 +159,11 @@ export async function applyBuybackStatus(
   if (old.status !== status) {
     const isAdmin = !actor || actor.role === "admin";
     if (old.status === "completed" && !isAdmin) throw new BusinessError(REVERSE_ADMIN_ONLY, 403);
+    const items = await tx.query<{ variant_id: string; brand_id: string; quantity: number; subtotal: number }>(
+      "SELECT variant_id, brand_id, quantity, subtotal FROM buyback_items WHERE buyback_id = $1 ORDER BY variant_id, brand_id",
+      [id],
+    );
+    const estimasi = Number(old.total_estimasi);
     if (status === "completed") {
       const final = totalFinal ?? old.total_final ?? old.total_estimasi;
       // Kasir hanya boleh menurunkan nilai (hasil pengecekan barang), tidak menaikkan di atas estimasi.
@@ -149,13 +171,19 @@ export async function applyBuybackStatus(
         throw new BusinessError("Kasir tidak bisa menetapkan nilai final di atas estimasi. Minta admin bila perlu.", 403);
       }
       await tx.query("UPDATE buyback_requests SET total_final = $1 WHERE id = $2", [final, id]);
-      const row = await lockPriceRow(tx, old.variant_id, old.brand_id);
-      await changeStock(tx, row, old.quantity, "buyback", old.request_number, null, final / old.quantity);
+      for (const it of items) {
+        // Modal per keping = bagian baris ini dari nilai final (sebanding dengan estimasinya).
+        const share = estimasi > 0 ? Number(it.subtotal) / estimasi : 1 / items.length;
+        const row = await lockPriceRow(tx, it.variant_id, it.brand_id);
+        await changeStock(tx, row, it.quantity, "buyback", old.request_number, null, (Number(final) * share) / it.quantity);
+      }
       await addAutoCash(tx, "out", final, "buyback", `Buyback ${old.request_number}`, old.request_number);
     } else if (old.status === "completed") {
       const final = old.total_final ?? old.total_estimasi;
-      const row = await lockPriceRow(tx, old.variant_id, old.brand_id);
-      await changeStock(tx, row, -old.quantity, "buyback_cancel", old.request_number);
+      for (const it of items) {
+        const row = await lockPriceRow(tx, it.variant_id, it.brand_id);
+        await changeStock(tx, row, -it.quantity, "buyback_cancel", old.request_number);
+      }
       await addAutoCash(tx, "in", final, "koreksi", `Koreksi buyback ${old.request_number} (${status})`, old.request_number);
     }
     if (actor) await tx.query("UPDATE buyback_requests SET status_by = $1 WHERE id = $2", [actor.id, id]);
@@ -174,6 +202,13 @@ interface ReceiptBase {
   customer_phone: string | null;
   channel: "online" | "store";
   customer_email: string | null;
+  /** baris produk di nota (urut baris) */
+  lines: ReceiptLine[];
+  total: number;
+  notes: string | null;
+}
+
+export interface ReceiptLine {
   product_name: string;
   type_name: string;
   weight: number;
@@ -181,9 +216,17 @@ interface ReceiptBase {
   brand_name: string;
   quantity: number;
   unit_price: number;
-  total: number;
-  notes: string | null;
+  subtotal: number;
 }
+
+const ORDER_LINES = `(SELECT json_agg(json_build_object('product_name', p.name, 'type_name', v.type_name, 'weight', v.weight,
+    'purity', v.purity, 'brand_name', b.name, 'quantity', i.quantity, 'unit_price', i.harga_beli, 'subtotal', i.subtotal) ORDER BY i.line)
+    FROM order_items i JOIN product_variants v ON v.id = i.variant_id JOIN products p ON p.id = v.product_id
+    JOIN brands b ON b.id = i.brand_id WHERE i.order_id = o.id)`;
+const BUYBACK_LINES = `(SELECT json_agg(json_build_object('product_name', p.name, 'type_name', v.type_name, 'weight', v.weight,
+    'purity', v.purity, 'brand_name', b.name, 'quantity', i.quantity, 'unit_price', i.harga_buyback, 'subtotal', i.subtotal) ORDER BY i.line)
+    FROM buyback_items i JOIN product_variants v ON v.id = i.variant_id JOIN products p ON p.id = v.product_id
+    JOIN brands b ON b.id = i.brand_id WHERE i.buyback_id = r.id)`;
 
 export type Receipt =
   | (ReceiptBase & {
@@ -199,6 +242,8 @@ export type Receipt =
     })
   | (ReceiptBase & {
       kind: "buyback";
+      /** estimasi dari harga per baris; total = nilai final setelah barang dicek */
+      total_estimasi: number;
       handover_method: "store" | "shipping";
       has_certificate: boolean;
       has_packaging: boolean;
@@ -214,13 +259,9 @@ export async function getReceiptByToken(token: string): Promise<Receipt | null> 
   const order = await queryOne<Receipt>(
     `SELECT 'order' AS kind, o.invoice_number AS receipt_number, o.status, o.completed_at, o.created_at,
             o.order_number AS reference, o.buyer_name AS customer_name, o.buyer_phone AS customer_phone,
-            o.buyer_email AS customer_email, o.channel, p.name AS product_name, v.type_name, v.weight, v.purity,
-            b.name AS brand_name, o.quantity, o.harga_beli AS unit_price, o.total_harga AS total, o.notes,
+            o.buyer_email AS customer_email, o.channel, ${ORDER_LINES} AS lines, o.total_harga AS total, o.notes,
             o.kode_unik, o.ongkir, o.total_bayar, o.payment_method, o.delivery_method, o.delivery_address, o.delivery_city, o.delivery_postal_code
        FROM orders o
-       JOIN product_variants v ON v.id = o.variant_id
-       JOIN products p ON p.id = v.product_id
-       JOIN brands b ON b.id = o.brand_id
       WHERE o.receipt_token = $1 AND o.invoice_number IS NOT NULL`,
     [token],
   );
@@ -229,14 +270,10 @@ export async function getReceiptByToken(token: string): Promise<Receipt | null> 
   return queryOne<Receipt>(
     `SELECT 'buyback' AS kind, r.receipt_number, r.status, r.completed_at, r.created_at,
             r.request_number AS reference, r.seller_name AS customer_name, r.seller_phone AS customer_phone,
-            r.seller_email AS customer_email, r.channel, p.name AS product_name, v.type_name, v.weight, v.purity,
-            b.name AS brand_name, r.quantity, r.harga_buyback AS unit_price, COALESCE(r.total_final, r.total_estimasi) AS total, r.notes,
-            r.handover_method, r.has_certificate, r.has_packaging,
+            r.seller_email AS customer_email, r.channel, ${BUYBACK_LINES} AS lines, COALESCE(r.total_final, r.total_estimasi) AS total,
+            r.total_estimasi, r.notes, r.handover_method, r.has_certificate, r.has_packaging,
             r.payout_method, r.seller_bank, r.seller_account_number, r.seller_account_holder
        FROM buyback_requests r
-       JOIN product_variants v ON v.id = r.variant_id
-       JOIN products p ON p.id = v.product_id
-       JOIN brands b ON b.id = r.brand_id
       WHERE r.receipt_token = $1 AND r.receipt_number IS NOT NULL`,
     [token],
   );

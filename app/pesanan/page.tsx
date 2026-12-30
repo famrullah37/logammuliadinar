@@ -8,6 +8,7 @@ import type { Order } from "@/lib/types";
 import { paymentLabel } from "@/lib/labels";
 import { recallOrderPhone } from "@/lib/order-phone";
 import ProofUpload from "@/components/ProofUpload";
+import ItemLines, { itemsTitle } from "@/components/ItemLines";
 
 const formatRupiah = (v: number) => `Rp ${v.toLocaleString("id-ID")}`;
 
@@ -52,7 +53,8 @@ function PesananContent() {
     }
   };
 
-  const pv = order?.product_variants as ({ type_name: string; weight: number; products: { name: string } | null }) | undefined;
+  // Pembeli tidak melihat status stok per baris (ItemLines tanpa showStock) — hanya produk, jumlah, dan harga.
+  const lines = (order?.items ?? []).map((i) => ({ ...i, unit: Number(i.harga_beli), subtotal: Number(i.subtotal) }));
   const status = order ? STATUS_LABEL[order.status] : null;
 
   return (
@@ -101,10 +103,8 @@ function PesananContent() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-xs text-gray-400 font-mono">{order.order_number}</p>
-                <p className="font-bold text-gray-900 mt-0.5">
-                  {pv?.products?.name} — {pv?.type_name}
-                </p>
-                <p className="text-sm text-gray-500">{pv?.weight} gram · {order.brands?.name}</p>
+                <p className="font-bold text-gray-900 mt-0.5">{itemsTitle(lines)}</p>
+                {lines.length === 1 && <p className="text-sm text-gray-500">{lines[0].brand_name}</p>}
               </div>
               {status && (
                 <span className={`text-xs font-semibold px-3 py-1.5 rounded-full whitespace-nowrap ${status.color}`}>
@@ -113,10 +113,12 @@ function PesananContent() {
               )}
             </div>
 
+            {lines.length > 1 && <ItemLines lines={lines} />}
+
             <div className="grid grid-cols-2 gap-3 text-sm">
               <div className="bg-[#f7f4ed] rounded-lg p-3">
                 <p className="text-gray-500 text-xs">Jumlah</p>
-                <p className="font-semibold text-gray-900">{order.quantity} pcs</p>
+                <p className="font-semibold text-gray-900">{lines.reduce((s, l) => s + l.quantity, 0)} pcs</p>
               </div>
               <div className="bg-[#f7f4ed] rounded-lg p-3">
                 <p className="text-gray-500 text-xs">Total bayar</p>

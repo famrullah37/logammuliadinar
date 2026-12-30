@@ -125,21 +125,31 @@ export default async function NotaPage({ params }: Props) {
                   </tr>
                 </thead>
                 <tbody>
-                  <tr className="border-b border-brand-olive/15 align-top">
-                    <td className="py-4 pr-4">
-                      <p className="font-semibold text-gray-900">
-                        {r.product_name} {r.type_name}
-                      </p>
-                      <p className="text-xs text-gray-500">
-                        {r.brand_name} · {formatGram(r.weight)} · Au {r.purity}
-                      </p>
-                    </td>
-                    <td className="py-4 text-right tabular-nums">{r.quantity}</td>
-                    <td className="py-4 text-right tabular-nums whitespace-nowrap">{formatRupiah(r.unit_price)}</td>
-                    <td className="py-4 text-right tabular-nums whitespace-nowrap font-semibold">{formatRupiah(r.total)}</td>
-                  </tr>
+                  {r.lines.map((l, i) => (
+                    <tr key={i} className="border-b border-brand-olive/15 align-top">
+                      <td className="py-4 pr-4">
+                        <p className="font-semibold text-gray-900">
+                          {l.product_name} {l.type_name}
+                        </p>
+                        <p className="text-xs text-gray-500">
+                          {l.brand_name} · {formatGram(l.weight)} · Au {l.purity}
+                        </p>
+                      </td>
+                      <td className="py-4 text-right tabular-nums">{l.quantity}</td>
+                      <td className="py-4 text-right tabular-nums whitespace-nowrap">{formatRupiah(l.unit_price)}</td>
+                      <td className="py-4 text-right tabular-nums whitespace-nowrap font-semibold">{formatRupiah(l.subtotal)}</td>
+                    </tr>
+                  ))}
                 </tbody>
                 <tfoot>
+                  {r.kind === "buyback" && Number(r.total) !== Number(r.total_estimasi) && (
+                    <tr>
+                      <td colSpan={3} className="pt-4 text-right text-gray-500">Penyesuaian setelah barang dicek</td>
+                      <td className="pt-4 text-right tabular-nums text-gray-700 whitespace-nowrap">
+                        {formatRupiah(Number(r.total) - Number(r.total_estimasi))}
+                      </td>
+                    </tr>
+                  )}
                   {r.kind === "order" && r.delivery_method === "delivery" && (
                     <tr>
                       <td colSpan={3} className="pt-4 text-right text-gray-500">Ongkos kirim</td>
@@ -159,7 +169,7 @@ export default async function NotaPage({ params }: Props) {
                   </tr>
                   <tr>
                     <td colSpan={4} className="pt-1 text-right text-xs text-gray-500">
-                      Total berat: {formatGram(r.weight * r.quantity)}
+                      Total berat: {formatGram(r.lines.reduce((s, l) => s + Number(l.weight) * l.quantity, 0))}
                     </td>
                   </tr>
                 </tfoot>

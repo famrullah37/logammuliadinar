@@ -9,6 +9,7 @@ import { api, ApiError } from "@/lib/api";
 import type { BuybackRequest, OrderStatus } from "@/lib/types";
 import { formatAccount } from "@/lib/labels";
 import { useMe } from "@/components/admin/useMe";
+import ItemLines, { itemsTitle } from "@/components/ItemLines";
 
 const formatRupiah = (v: number) => `Rp ${v.toLocaleString("id-ID")}`;
 
@@ -126,7 +127,7 @@ export default function AdminBuybackPage() {
         ) : (
           <div className="space-y-4">
             {items.map((x) => {
-              const pv = x.product_variants;
+              const lines = (x.items ?? []).map((i) => ({ ...i, unit: Number(i.harga_buyback), subtotal: Number(i.subtotal) }));
               const st = statusOf(x.status);
               return (
                 <div key={x.id} className="bg-white rounded-2xl border border-[#908974]/30 shadow-sm p-5 sm:p-6">
@@ -139,10 +140,8 @@ export default function AdminBuybackPage() {
                         )}
                         {x.receipt_number && <span className="ml-2 text-[#1c424f]">· Nota {x.receipt_number}</span>}
                       </p>
-                      <p className="font-bold text-gray-900 mt-0.5">
-                        {pv?.products?.name} {pv?.type_name} ({pv?.weight} gram)
-                      </p>
-                      <p className="text-sm text-gray-500">{x.brands?.name} · {x.quantity} pcs</p>
+                      <p className="font-bold text-gray-900 mt-0.5">{itemsTitle(lines)}</p>
+                      {lines.length === 1 && <p className="text-sm text-gray-500">{lines[0].brand_name} · {lines[0].quantity} pcs</p>}
                       {(x.created_by_name || x.status_by_name) && (
                         <p className="text-[11px] text-gray-400">
                           {x.created_by_name && <>Dibuat oleh {x.created_by_name}</>}
@@ -168,7 +167,7 @@ export default function AdminBuybackPage() {
                       {x.total_final && x.total_final !== x.total_estimasi && (
                         <p className="text-xs text-gray-400 line-through">{formatRupiah(x.total_estimasi)}</p>
                       )}
-                      <p className="text-xs text-gray-500">@ {formatRupiah(x.harga_buyback)}</p>
+                      {lines.length === 1 && <p className="text-xs text-gray-500">@ {formatRupiah(lines[0].unit)}</p>}
                     </div>
                     <div>
                       <p className="text-xs text-gray-400">Kelengkapan</p>
@@ -191,6 +190,7 @@ export default function AdminBuybackPage() {
                     </p>
                   )}
 
+                  {lines.length > 1 && <div className="mb-4"><ItemLines lines={lines} /></div>}
                   {x.notes && (
                     <p className="text-xs text-gray-500 bg-[#f7f4ed] rounded-lg px-3 py-2 mb-4">Catatan: {x.notes}</p>
                   )}

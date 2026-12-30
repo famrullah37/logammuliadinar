@@ -29,15 +29,18 @@ export async function GET() {
            (SELECT count(*)::int FROM buyback_requests WHERE status = 'confirmed' AND channel = 'online') AS buyback_confirmed`,
       ),
       queryOne<Record<string, number>>(
-        `SELECT count(*)::int AS transaksi, COALESCE(SUM(quantity), 0)::int AS keping, COALESCE(SUM(total_bayar), 0) AS nilai,
+        `SELECT count(*)::int AS transaksi,
+                COALESCE(SUM((SELECT SUM(i.quantity) FROM order_items i WHERE i.order_id = o.id)), 0)::int AS keping,
+                COALESCE(SUM(total_bayar), 0) AS nilai,
                 count(*) FILTER (WHERE channel = 'store')::int AS toko, count(*) FILTER (WHERE channel = 'online')::int AS online
-           FROM orders WHERE status = 'completed' AND ${JKT_DATE("completed_at")} = $1`,
+           FROM orders o WHERE status = 'completed' AND ${JKT_DATE("completed_at")} = $1`,
         [today],
       ),
       queryOne<Record<string, number>>(
-        `SELECT count(*)::int AS transaksi, COALESCE(SUM(quantity), 0)::int AS keping,
+        `SELECT count(*)::int AS transaksi,
+                COALESCE(SUM((SELECT SUM(i.quantity) FROM buyback_items i WHERE i.buyback_id = r.id)), 0)::int AS keping,
                 COALESCE(SUM(COALESCE(total_final, total_estimasi)), 0) AS nilai
-           FROM buyback_requests WHERE status = 'completed' AND ${JKT_DATE("completed_at")} = $1`,
+           FROM buyback_requests r WHERE status = 'completed' AND ${JKT_DATE("completed_at")} = $1`,
         [today],
       ),
       isAdmin
@@ -61,17 +64,26 @@ export async function GET() {
           ORDER BY pr.stock, p.name, v.weight, b.name LIMIT 10`,
       ),
       query(
-        `SELECT o.id, o.order_number, o.buyer_name, o.quantity, o.total_bayar, o.payment_method, o.delivery_method, o.created_at,
-                p.name AS product_name, v.type_name, b.name AS brand_name
-           FROM orders o JOIN product_variants v ON v.id = o.variant_id JOIN products p ON p.id = v.product_id
-           JOIN brands b ON b.id = o.brand_id
+        // Ringkasan keranjang: produk baris pertama + jumlah jenis produk & keping.
+        `SELECT o.id, o.order_number, o.buyer_name, o.total_bayar, o.payment_method, o.delivery_method, o.created_at,
+                (SELECT SUM(i.quantity) FROM order_items i WHERE i.order_id = o.id)::int AS quantity,
+                (SELECT count(*) FROM order_items i WHERE i.order_id = o.id)::int AS item_count,
+                f.product_name, f.type_name, f.brand_name
+           FROM orders o
+           LEFT JOIN LATERAL (SELECT p.name AS product_name, v.type_name, b.name AS brand_name
+                                FROM order_items i JOIN product_variants v ON v.id = i.variant_id JOIN products p ON p.id = v.product_id
+                                JOIN brands b ON b.id = i.brand_id WHERE i.order_id = o.id ORDER BY i.line LIMIT 1) f ON true
           WHERE o.status = 'pending' AND o.channel = 'online' ORDER BY o.created_at DESC LIMIT 5`,
       ),
       query(
-        `SELECT r.id, r.request_number, r.seller_name, r.quantity, r.total_estimasi, r.created_at,
-                p.name AS product_name, v.type_name, b.name AS brand_name
-           FROM buyback_requests r JOIN product_variants v ON v.id = r.variant_id JOIN products p ON p.id = v.product_id
-           JOIN brands b ON b.id = r.brand_id
+        `SELECT r.id, r.request_number, r.seller_name, r.total_estimasi, r.created_at,
+                (SELECT SUM(i.quantity) FROM buyback_items i WHERE i.buyback_id = r.id)::int AS quantity,
+                (SELECT count(*) FROM buyback_items i WHERE i.buyback_id = r.id)::int AS item_count,
+                f.product_name, f.type_name, f.brand_name
+           FROM buyback_requests r
+           LEFT JOIN LATERAL (SELECT p.name AS product_name, v.type_name, b.name AS brand_name
+                                FROM buyback_items i JOIN product_variants v ON v.id = i.variant_id JOIN products p ON p.id = v.product_id
+                                JOIN brands b ON b.id = i.brand_id WHERE i.buyback_id = r.id ORDER BY i.line LIMIT 1) f ON true
           WHERE r.status = 'pending' AND r.channel = 'online' ORDER BY r.created_at DESC LIMIT 5`,
       ),
       isAdmin

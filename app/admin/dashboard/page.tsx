@@ -19,8 +19,8 @@ interface Dashboard {
   cash: { masuk: number; keluar: number; saldo: number } | null;
   price: { updated_at: string | null; today: boolean };
   low_stock: { id: string; stock: number; brand_name: string; product_name: string; type_name: string }[];
-  latest_orders: { id: string; order_number: string; buyer_name: string; quantity: number; total_bayar: number; payment_method: string; delivery_method: string; created_at: string; product_name: string; type_name: string; brand_name: string }[];
-  latest_buyback: { id: string; request_number: string; seller_name: string; quantity: number; total_estimasi: number; created_at: string; product_name: string; type_name: string; brand_name: string }[];
+  latest_orders: { id: string; order_number: string; buyer_name: string; quantity: number; item_count: number; total_bayar: number; payment_method: string; delivery_method: string; created_at: string; product_name: string; type_name: string; brand_name: string }[];
+  latest_buyback: { id: string; request_number: string; seller_name: string; quantity: number; item_count: number; total_estimasi: number; created_at: string; product_name: string; type_name: string; brand_name: string }[];
   risky: { id: string; at: string; action: string; email: string | null; user_name: string | null }[];
 }
 
@@ -143,7 +143,7 @@ export default function AdminDashboardPage() {
                       <li key={o.id} className="flex items-start justify-between gap-3 py-2.5 text-sm">
                         <div>
                           <p className="font-semibold text-gray-900">{o.buyer_name}</p>
-                          <p className="text-xs text-gray-500">{o.product_name} {o.type_name} · {o.brand_name} · {o.quantity} pcs · {o.payment_method === "cod" ? "COD" : "Transfer"}</p>
+                          <p className="text-xs text-gray-500">{o.product_name} {o.type_name} · {o.brand_name}{o.item_count > 1 ? ` + ${o.item_count - 1} produk lain` : ""} · {o.quantity} pcs · {o.payment_method === "cod" ? "COD" : "Transfer"}</p>
                           <p className="font-mono text-xs text-gray-400">{o.order_number}</p>
                         </div>
                         <div className="text-right">
@@ -163,7 +163,7 @@ export default function AdminDashboardPage() {
                       <li key={r.id} className="flex items-start justify-between gap-3 py-2.5 text-sm">
                         <div>
                           <p className="font-semibold text-gray-900">{r.seller_name}</p>
-                          <p className="text-xs text-gray-500">{r.product_name} {r.type_name} · {r.brand_name} · {r.quantity} pcs</p>
+                          <p className="text-xs text-gray-500">{r.product_name} {r.type_name} · {r.brand_name}{r.item_count > 1 ? ` + ${r.item_count - 1} produk lain` : ""} · {r.quantity} pcs</p>
                           <p className="font-mono text-xs text-gray-400">{r.request_number}</p>
                         </div>
                         <div className="text-right">
