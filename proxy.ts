@@ -8,6 +8,8 @@ const RENEW_AFTER_MS = 60 * 1000;
 
 const MAX_BODY_BYTES = 64 * 1024; // semua payload API kita kecil (form JSON)
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+/** Endpoint yang dipanggil berkala tanpa aksi pengguna. */
+const BACKGROUND_POLL = new Set(["/api/admin/orders/pending-count"]);
 
 /** Request yang mengubah data harus datang dari situs ini sendiri (anti-CSRF). */
 function isCrossSite(request: NextRequest): boolean {
@@ -51,7 +53,8 @@ export function proxy(request: NextRequest) {
 
   const res = NextResponse.next();
   // Aktivitas di area admin (termasuk detak /api/auth/me) memperpanjang batas 15 menit.
-  const renewable = isAdminArea || pathname === "/api/auth/me";
+  // Polling otomatis (tanda pesanan masuk) bukan aktivitas pengguna → tidak memperpanjang.
+  const renewable = (isAdminArea && !BACKGROUND_POLL.has(pathname)) || pathname === "/api/auth/me";
   if (session && renewable && session.expiresAt - Date.now() < SESSION_IDLE_SECONDS * 1000 - RENEW_AFTER_MS) {
     res.cookies.set(SESSION_COOKIE, renewSessionToken(session), sessionCookieOptions());
   }

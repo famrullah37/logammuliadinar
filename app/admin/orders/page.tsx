@@ -1,6 +1,7 @@
 "use client";
 
 import AdminNav from "@/components/admin/AdminNav";
+import { notifyOrdersChanged } from "@/components/admin/usePendingOrders";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
@@ -98,6 +99,7 @@ export default function AdminOrdersPage() {
       setOrders((prev) => prev.map((o) => o.id === orderId
         ? { ...o, status: res.status, invoice_number: res.receipt_number, receipt_token: res.receipt_token }
         : o));
+      notifyOrdersChanged();
       toast.success(status === "completed" && res.receipt_number
         ? `Pesanan selesai — nota ${res.receipt_number} terbit`
         : "Status pesanan diperbarui");

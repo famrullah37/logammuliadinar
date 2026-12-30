@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { versionLabel } from "@/lib/version";
 import IdleLogout from "./IdleLogout";
+import { usePendingOrders } from "./usePendingOrders";
 import { resetMe, ROLE_LABEL, useMe, type Role } from "./useMe";
 
 const LINKS: { href: string; label: string; roles: Role[] }[] = [
@@ -34,6 +35,7 @@ export default function AdminNav() {
   const me = useMe();
   const activeRef = useRef<HTMLAnchorElement>(null);
   const links = me ? LINKS.filter((l) => l.roles.includes(me.role)) : [];
+  const pending = usePendingOrders(!!me);
 
   // Halaman di luar hak role → arahkan ke halaman awal role (API tetap menolak dengan 403).
   useEffect(() => {
@@ -74,6 +76,15 @@ export default function AdminNav() {
                 }`}
               >
                 {l.label}
+                {l.href === "/admin/orders" && !!pending && (
+                  <span
+                    aria-label={`${pending} pesanan menunggu`}
+                    title={`${pending} pesanan online menunggu konfirmasi`}
+                    className="ml-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 py-0.5 text-xs font-bold leading-none text-white"
+                  >
+                    {pending > 99 ? "99+" : pending}
+                  </span>
+                )}
               </Link>
             );
           })}
