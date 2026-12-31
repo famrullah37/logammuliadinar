@@ -32,7 +32,7 @@ const KEY_LABEL: Record<string, string> = {
   payment_method: "bayar", custom_price: "harga khusus", role: "role", active: "aktif", fields: "kolom",
   direction: "jenis", category: "kategori", amount: "nominal", entry_date: "tanggal", value: "jumlah",
   unit_cost: "modal", note: "catatan", stock: "stok", count: "baris", email: "email", name: "nama",
-  show_when_empty: "tampil saat kosong", backorder_limit: "batas inden", bank: "bank", account_number: "no. rekening", holder: "atas nama", harga_beli: "harga jual", harga_buyback: "harga buyback",
+  vendor: "vendor", show_when_empty: "tampil saat kosong", backorder_limit: "batas inden", bank: "bank", account_number: "no. rekening", holder: "atas nama", harga_beli: "harga jual", harga_buyback: "harga buyback",
 };
 
 /** Ringkasan detail satu baris (tanpa daftar panjang). */

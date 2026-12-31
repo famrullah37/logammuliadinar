@@ -25,6 +25,7 @@ const LABELS: Record<string, string> = {
   "cash.create": "Catat kas manual",
   "cash.delete": "Hapus kas manual",
   "stock.purchase": "Stok masuk dari pusat",
+  "stock.purchase_batch": "Stok masuk dari pusat (faktur)",
   "stock.set": "Set stok (opname)",
   "stock.adjust": "Koreksi stok",
   "stock.untrack": "Berhenti melacak stok",

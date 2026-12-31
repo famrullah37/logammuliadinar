@@ -425,3 +425,9 @@ ALTER TABLE buyback_requests ALTER COLUMN harga_buyback DROP NOT NULL;
 -- untuk menghitung berat kiriman pesanan & ongkir. NULL = perkiraan (berat emas + 15 g kemasan).
 
 ALTER TABLE product_variants ADD COLUMN IF NOT EXISTS ship_weight numeric CHECK (ship_weight > 0);
+
+-- Nama vendor (pemasok) pada stok masuk dari pusat (31 Des 2026). Disimpan per lot FIFO agar asal barang
+-- terlacak; ikut di keterangan kas keluar "Pembelian stok".
+
+ALTER TABLE stock_lots ADD COLUMN IF NOT EXISTS vendor text;
+CREATE INDEX IF NOT EXISTS stock_lots_vendor_idx ON stock_lots (vendor) WHERE vendor IS NOT NULL;

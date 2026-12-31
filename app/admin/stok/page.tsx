@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import AdminNav from "@/components/admin/AdminNav";
@@ -28,6 +28,8 @@ interface StockRow {
 interface Lot {
   id: string;
   source: string;
+  /** nama vendor (stok masuk dari pusat) */
+  vendor: string | null;
   unit_cost: number | null;
   qty_in: number;
   qty_remaining: number;
@@ -82,7 +84,16 @@ export default function AdminStockPage() {
   const [saving, setSaving] = useState(false);
   const [filter, setFilter] = useState("");
   // Formulir utama: input stok baru + harga pembelian per keping.
-  const [incoming, setIncoming] = useState({ priceId: "", qty: "", cost: "", note: "" });
+  // Stok masuk dari pusat: satu faktur, banyak baris produk.
+  const emptyLine = () => ({ key: Math.random().toString(36).slice(2), priceId: "", qty: "", cost: "" });
+  const [incoming, setIncoming] = useState<{ key: string; priceId: string; qty: string; cost: string }[]>(() => [emptyLine()]);
+  const [incomingNote, setIncomingNote] = useState("");
+  const [incomingVendor, setIncomingVendor] = useState("");
+  const [vendors, setVendors] = useState<string[]>([]);
+  const incomingIdem = useRef("");
+  const setIncomingLine = (key: string, patch: Partial<{ priceId: string; qty: string; cost: string }>) =>
+    setIncoming((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const incomingTotal = incoming.reduce((s, l) => s + (Number(l.qty) > 0 && Number(l.cost) > 0 ? Number(l.qty) * Number(l.cost) : 0), 0);
   const [savingIncoming, setSavingIncoming] = useState(false);
 
   const onError = (err: unknown, fallback: string) => {
@@ -121,22 +132,38 @@ export default function AdminStockPage() {
   const totalValue = tracked.reduce((s, r) => s + Number(r.nilai_modal ?? 0), 0);
   const outOfStock = tracked.filter((r) => r.stock === 0).length;
 
+  // Saran nama vendor dari faktur sebelumnya (admin).
+  useEffect(() => {
+    if (!isAdmin) return;
+    api<{ vendors: string[] }>("/api/admin/stock/purchase").then((d) => setVendors(d.vendors)).catch(() => undefined);
+  }, [isAdmin]);
+
   const submitIncoming = async (e: React.FormEvent) => {
     e.preventDefault();
-    const qty = Number(incoming.qty);
-    const cost = Number(incoming.cost);
-    if (!incoming.priceId) { toast.error("Pilih produk terlebih dahulu"); return; }
-    if (!Number.isInteger(qty) || qty <= 0) { toast.error("Jumlah harus bilangan bulat lebih dari 0"); return; }
-    if (!(cost > 0)) { toast.error("Harga pembelian per keping wajib diisi"); return; }
+    const filled = incoming.filter((l) => l.priceId || l.qty || l.cost);
+    if (!incomingVendor.trim()) { toast.error("Nama vendor wajib diisi"); return; }
+    if (filled.length === 0) { toast.error("Isi minimal satu produk"); return; }
+    for (const l of filled) {
+      if (!l.priceId) { toast.error("Pilih produk di setiap baris"); return; }
+      if (!Number.isInteger(Number(l.qty)) || Number(l.qty) <= 0) { toast.error("Jumlah harus bilangan bulat lebih dari 0"); return; }
+      if (!(Number(l.cost) > 0)) { toast.error("Harga pembelian per keping wajib diisi di setiap baris"); return; }
+    }
+    const pieces = filled.reduce((s, l) => s + Number(l.qty), 0);
+    if (!window.confirm(`Simpan stok masuk dari ${incomingVendor.trim()}: ${filled.length} produk (${pieces} keping), total ${formatRupiah(incomingTotal)}?\nKas keluar "Pembelian stok" dicatat sekali sebesar total ini.`)) return;
     try {
       setSavingIncoming(true);
-      await api(`/api/admin/stock/${incoming.priceId}`, {
-        method: "PATCH",
-        body: { mode: "purchase", value: qty, unit_cost: cost, note: incoming.note },
+      const res = await api<{ ref: string; total: number }>("/api/admin/stock/purchase", {
+        method: "POST",
+        headers: { "Idempotency-Key": (incomingIdem.current ||= crypto.randomUUID()) },
+        body: { items: filled.map((l) => ({ price_id: l.priceId, quantity: Number(l.qty), unit_cost: Number(l.cost) })), note: incomingNote, vendor: incomingVendor },
       });
-      toast.success(`Stok masuk ${qty} keping dicatat · kas keluar ${formatRupiah(qty * cost)}`);
-      setIncoming({ priceId: "", qty: "", cost: "", note: "" });
-      if (history?.id === incoming.priceId) setHistory(null);
+      incomingIdem.current = "";
+      toast.success(`Stok masuk ${pieces} keping dicatat (${res.ref}) · kas keluar ${formatRupiah(res.total)}`);
+      setIncoming([emptyLine()]);
+      setIncomingNote("");
+      if (!vendors.includes(incomingVendor.trim())) setVendors((v) => [incomingVendor.trim(), ...v]);
+      setIncomingVendor("");
+      setHistory(null);
       setReloadKey((k) => k + 1);
     } catch (err) {
       onError(err, "Gagal menyimpan stok masuk");
@@ -144,6 +171,7 @@ export default function AdminStockPage() {
       setSavingIncoming(false);
     }
   };
+
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -266,39 +294,57 @@ export default function AdminStockPage() {
               Barang masuk dari pusat beserta harga pembeliannya. Stok bertambah, modal dicatat (FIFO), dan kas keluar tercatat otomatis.
             </p>
           </div>
-          <div className="grid gap-3 md:grid-cols-[2fr_1fr_1.3fr_1.5fr_auto] md:items-end">
-            <label className="block text-xs font-semibold text-gray-600">
-              Produk
-              <select required value={incoming.priceId} onChange={(e) => setIncoming((f) => ({ ...f, priceId: e.target.value }))}
-                className="mt-1 w-full px-3 py-2.5 border border-[#908974]/40 rounded-lg bg-white text-sm">
-                <option value="">Pilih produk & brand</option>
-                {[...new Set(rows.map((r) => r.product_name))].map((product) => (
-                  <optgroup key={product} label={product}>
-                    {rows.filter((r) => r.product_name === product).map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.product_name} {r.type_name} — {r.brand_name}{r.stock !== null ? ` (stok ${r.stock})` : ""}
-                      </option>
+          <div className="space-y-2">
+            {incoming.map((l, i) => (
+              <div key={l.key} className="grid gap-2 md:grid-cols-[2.2fr_1fr_1.3fr_1fr_auto] md:items-end">
+                <label className="block text-xs font-semibold text-gray-600">
+                  {i === 0 ? "Produk" : <span className="md:sr-only">Produk</span>}
+                  <select value={l.priceId} onChange={(e) => setIncomingLine(l.key, { priceId: e.target.value })}
+                    className="mt-1 w-full px-3 py-2.5 border border-[#908974]/40 rounded-lg bg-white text-sm">
+                    <option value="">Pilih produk & brand</option>
+                    {[...new Set(rows.map((r) => r.product_name))].map((product) => (
+                      <optgroup key={product} label={product}>
+                        {rows.filter((r) => r.product_name === product).map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.product_name} {r.type_name} — {r.brand_name}{r.stock !== null ? ` (stok ${r.stock})` : ""}
+                          </option>
+                        ))}
+                      </optgroup>
                     ))}
-                  </optgroup>
-                ))}
-              </select>
+                  </select>
+                </label>
+                <label className="block text-xs font-semibold text-gray-600">
+                  {i === 0 ? "Jumlah (keping)" : <span className="md:sr-only">Jumlah (keping)</span>}
+                  <input type="number" min={1} step={1} value={l.qty} onChange={(e) => setIncomingLine(l.key, { qty: e.target.value })}
+                    className="mt-1 w-full px-3 py-2.5 border border-[#908974]/40 rounded-lg bg-white text-sm" placeholder="5" />
+                </label>
+                <label className="block text-xs font-semibold text-gray-600">
+                  {i === 0 ? "Harga pembelian / keping (Rp)" : <span className="md:sr-only">Harga pembelian / keping (Rp)</span>}
+                  <input type="number" min={1} step={1} value={l.cost} onChange={(e) => setIncomingLine(l.key, { cost: e.target.value })}
+                    className="mt-1 w-full px-3 py-2.5 border border-[#908974]/40 rounded-lg bg-white text-sm" placeholder="6250000" />
+                </label>
+                <p className="pb-2.5 text-right text-sm font-semibold tabular-nums text-gray-700">
+                  {Number(l.qty) > 0 && Number(l.cost) > 0 ? formatRupiah(Number(l.qty) * Number(l.cost)) : "—"}
+                </p>
+                <button type="button" onClick={() => setIncoming((ls) => (ls.length > 1 ? ls.filter((x) => x.key !== l.key) : [emptyLine()]))}
+                  aria-label="Hapus baris" className="pb-2.5 text-xs font-semibold text-red-600 hover:underline">Hapus</button>
+              </div>
+            ))}
+            <button type="button" onClick={() => setIncoming((ls) => [...ls, emptyLine()])} disabled={incoming.length >= 50}
+              className="text-sm font-semibold text-emerald-700 hover:underline disabled:opacity-50">+ Tambah baris produk</button>
+          </div>
+          <div className="grid gap-3 md:grid-cols-[1.5fr_1.5fr_auto] md:items-end">
+            <label className="block text-xs font-semibold text-gray-600">
+              Nama vendor <span className="text-red-500">*</span>
+              <input value={incomingVendor} maxLength={120} list="vendor-list" onChange={(e) => setIncomingVendor(e.target.value)}
+                className="mt-1 w-full px-3 py-2.5 border border-[#908974]/40 rounded-lg bg-white text-sm" placeholder="mis. CV Emas Jaya / Pusat" />
+              <datalist id="vendor-list">
+                {vendors.map((v) => <option key={v} value={v} />)}
+              </datalist>
             </label>
             <label className="block text-xs font-semibold text-gray-600">
-              Jumlah (keping)
-              <input type="number" required min={1} step={1} value={incoming.qty}
-                onChange={(e) => setIncoming((f) => ({ ...f, qty: e.target.value }))}
-                className="mt-1 w-full px-3 py-2.5 border border-[#908974]/40 rounded-lg bg-white text-sm" placeholder="5" />
-            </label>
-            <label className="block text-xs font-semibold text-gray-600">
-              Harga pembelian / keping (Rp)
-              <input type="number" required min={1} step={1} value={incoming.cost}
-                onChange={(e) => setIncoming((f) => ({ ...f, cost: e.target.value }))}
-                className="mt-1 w-full px-3 py-2.5 border border-[#908974]/40 rounded-lg bg-white text-sm" placeholder="6250000" />
-            </label>
-            <label className="block text-xs font-semibold text-gray-600">
-              Keterangan
-              <input value={incoming.note} maxLength={300}
-                onChange={(e) => setIncoming((f) => ({ ...f, note: e.target.value }))}
+              Keterangan (satu untuk semua baris)
+              <input value={incomingNote} maxLength={200} onChange={(e) => setIncomingNote(e.target.value)}
                 className="mt-1 w-full px-3 py-2.5 border border-[#908974]/40 rounded-lg bg-white text-sm" placeholder="No. faktur pusat" />
             </label>
             <button type="submit" disabled={savingIncoming}
@@ -306,10 +352,10 @@ export default function AdminStockPage() {
               {savingIncoming ? "Menyimpan..." : "Simpan stok masuk"}
             </button>
           </div>
-          {Number(incoming.qty) > 0 && Number(incoming.cost) > 0 && (
+          {incomingTotal > 0 && (
             <p className="text-sm text-gray-700">
-              Total pembelian: <span className="font-bold tabular-nums">{formatRupiah(Number(incoming.qty) * Number(incoming.cost))}</span>
-              <span className="text-gray-500"> — dicatat sebagai kas keluar &quot;Pembelian stok&quot;</span>
+              Total faktur: <span className="font-bold tabular-nums">{formatRupiah(incomingTotal)}</span>
+              <span className="text-gray-500"> — dicatat sekali sebagai kas keluar &quot;Pembelian stok&quot;</span>
             </p>
           )}
         </form>}
@@ -493,7 +539,10 @@ export default function AdminStockPage() {
                                 {history.lots.map((l) => (
                                   <tr key={l.id} className="border-b border-[#f2ece0] last:border-0">
                                     <td className="py-1.5 pr-3 text-gray-500 whitespace-nowrap">{formatDate(l.created_at)}</td>
-                                    <td className="py-1.5 pr-3">{LOT_SOURCE[l.source] ?? l.source}</td>
+                                    <td className="py-1.5 pr-3">
+                                      {LOT_SOURCE[l.source] ?? l.source}
+                                      {l.vendor && <span className="block text-xs text-gray-500">{l.vendor}{l.note ? ` · ${l.note}` : ""}</span>}
+                                    </td>
                                     <td className="py-1.5 pr-3 text-right font-semibold tabular-nums">{l.qty_remaining} / {l.qty_in} keping</td>
                                     <td className="py-1.5 pr-3 text-right tabular-nums">{!isAdmin ? "" : l.unit_cost === null ? "modal ?" : `@ ${formatRupiah(Number(l.unit_cost))}`}</td>
                                     <td className="py-1.5 font-mono text-gray-500">{l.ref ?? ""}</td>

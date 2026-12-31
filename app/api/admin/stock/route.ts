@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
           [priceId],
         ),
         query(
-          `SELECT id, source, unit_cost, qty_in, qty_remaining, ref, note, created_at
+          `SELECT id, source, vendor, unit_cost, qty_in, qty_remaining, ref, note, created_at
              FROM stock_lots WHERE price_id = $1 AND qty_remaining > 0 ORDER BY created_at, id`,
           [priceId],
         ),
