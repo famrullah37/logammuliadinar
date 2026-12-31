@@ -10,6 +10,7 @@ import toast from "react-hot-toast";
 import { paymentLabel } from "@/lib/labels";
 import { useMe } from "@/components/admin/useMe";
 import ItemLines, { itemsTitle } from "@/components/ItemLines";
+import { formatShipment, shipmentWeight } from "@/lib/shipping";
 
 const formatRupiah = (v: number) => `Rp ${v.toLocaleString("id-ID")}`;
 
@@ -73,8 +74,10 @@ export default function AdminOrdersPage() {
 
   /** Admin mengisi ongkos kirim (ongkir belum bisa dihitung otomatis). */
   const setOngkir = async (order: Order) => {
+    const ship = shipmentWeight(order.items ?? []);
     const input = window.prompt(
-      `Ongkos kirim untuk ${order.order_number} ke ${order.delivery_city ?? "alamat pembeli"} (Rp, isi 0 bila gratis):`,
+      `Ongkos kirim untuk ${order.order_number} ke ${order.delivery_city ?? "alamat pembeli"}\n` +
+        `Berat kiriman: ${formatShipment(ship.gram)}${ship.estimated ? " (sebagian perkiraan)" : ""}\n\n(Rp, isi 0 bila gratis):`,
       order.ongkir === null || order.ongkir === undefined ? "" : String(order.ongkir),
     );
     if (input === null) return;
@@ -236,9 +239,17 @@ export default function AdminOrdersPage() {
                     <div>
                       <p className="text-xs text-gray-400">Pengiriman</p>
                       <p className="text-gray-800">{order.channel === "store" ? "Langsung di toko" : order.delivery_method === "pickup" ? "Ambil Sendiri" : "Dikirim"}</p>
-                      {order.delivery_method === "delivery" && (
-                        <p className="text-xs text-gray-500">{order.delivery_city}</p>
-                      )}
+                      {order.delivery_method === "delivery" && (() => {
+                        const ship = shipmentWeight(order.items ?? []);
+                        return (
+                          <>
+                            <p className="text-xs text-gray-500">{order.delivery_city}</p>
+                            <p className="text-xs font-semibold text-[#1c424f]" title={ship.estimated ? "Sebagian berat kirim belum diisi di Produk & Harga — memakai perkiraan berat emas + 15 g" : undefined}>
+                              Berat {formatShipment(ship.gram)}{ship.estimated ? "*" : ""}
+                            </p>
+                          </>
+                        );
+                      })()}
                     </div>
                     <div>
                       <p className="text-xs text-gray-400">Pembayaran</p>

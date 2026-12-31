@@ -7,11 +7,13 @@ import { api } from "@/lib/api";
 import type { CreateOrderPayload, DeliveryMethod, PaymentMethod } from "@/lib/types";
 import { rememberOrderPhone } from "@/lib/order-phone";
 import { addToCart, CART_MAX_QTY, clearCart, removeFromCart, setCartQuantity, useCart } from "@/lib/cart";
+import { formatShipment, shipmentWeight } from "@/lib/shipping";
 
 interface CatalogInfo {
   productName: string;
   typeName: string;
   weight: number;
+  shipWeight: number | null;
   brandName: string;
   harga_beli: number;
   href: string | null;
@@ -23,7 +25,7 @@ interface PriceRow {
   harga_beli: number;
   href?: string | null;
   brands: { name: string } | null;
-  product_variants: { type_name: string; weight: number; products: { name: string } | null } | null;
+  product_variants: { type_name: string; weight: number; ship_weight?: number | null; products: { name: string } | null } | null;
 }
 
 const formatRupiah = (v: number) => `Rp ${v.toLocaleString("id-ID")}`;
@@ -67,6 +69,7 @@ function CheckoutContent() {
         productName: r.product_variants?.products?.name ?? "Produk",
         typeName: r.product_variants?.type_name ?? "",
         weight: Number(r.product_variants?.weight ?? 0),
+        shipWeight: r.product_variants?.ship_weight ? Number(r.product_variants.ship_weight) : null,
         brandName: r.brands?.name ?? "—",
         harga_beli: Number(r.harga_beli),
         href: r.href ?? null,
@@ -77,6 +80,7 @@ function CheckoutContent() {
   const lines = cart.map((c) => ({ ...c, info: catalog?.get(keyOf(c.variant_id, c.brand_id)) ?? null }));
   const available = lines.filter((l) => l.info);
   const total = available.reduce((s, l) => s + l.info!.harga_beli * l.quantity, 0);
+  const shipment = shipmentWeight(available.map((l) => ({ quantity: l.quantity, weight: l.info!.weight, ship_weight: l.info!.shipWeight })));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -311,7 +315,8 @@ function CheckoutContent() {
             </button>
             {form.delivery_method === "delivery" && (
               <p className="text-xs text-center text-amber-700 bg-amber-50 rounded-lg px-3 py-2">
-                Total di atas belum termasuk ongkos kirim. Ongkir akan dikonfirmasi admin via WhatsApp sebelum pembayaran.
+                Total di atas belum termasuk ongkos kirim (perkiraan berat paket {formatShipment(shipment.gram)}).
+                Ongkir akan dikonfirmasi admin via WhatsApp sebelum pembayaran.
               </p>
             )}
             {form.payment_method === "transfer" && (

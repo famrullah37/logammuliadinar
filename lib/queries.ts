@@ -7,7 +7,7 @@ export const PRICE_SELECT = `
   SELECT pr.id, pr.brand_id, pr.variant_id, pr.harga_beli, pr.harga_buyback, pr.image_url, pr.description, pr.stock, pr.created_at, pr.updated_at,
          json_build_object('id', b.id, 'name', b.name) AS brands,
          json_build_object(
-           'id', v.id, 'type_name', v.type_name, 'weight', v.weight, 'product_id', v.product_id,
+           'id', v.id, 'type_name', v.type_name, 'weight', v.weight, 'ship_weight', v.ship_weight, 'product_id', v.product_id,
            'products', json_build_object('id', p.id, 'name', p.name)
          ) AS product_variants
     FROM prices pr
@@ -21,7 +21,8 @@ export const ORDER_ITEMS_JSON = (alias: string) => `
   (SELECT COALESCE(json_agg(json_build_object(
             'id', i.id, 'line', i.line, 'variant_id', i.variant_id, 'brand_id', i.brand_id,
             'quantity', i.quantity, 'harga_beli', i.harga_beli, 'subtotal', i.subtotal, 'stock_held', i.stock_held,
-            'product_name', p.name, 'type_name', v.type_name, 'weight', v.weight, 'purity', v.purity, 'brand_name', b.name
+            'product_name', p.name, 'type_name', v.type_name, 'weight', v.weight, 'ship_weight', v.ship_weight,
+            'purity', v.purity, 'brand_name', b.name
           ) ORDER BY i.line), '[]'::json)
      FROM order_items i
      JOIN product_variants v ON v.id = i.variant_id

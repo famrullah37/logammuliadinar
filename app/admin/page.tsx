@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
 import type { Brand, Price, ProductMaster, ProductVariant } from "@/lib/types";
 import toast from "react-hot-toast";
+import { DEFAULT_PACKAGING_GRAM } from "@/lib/shipping";
 
 const formatCurrency = (value: number) => `Rp ${value.toLocaleString("id-ID")}`;
 
@@ -16,12 +17,14 @@ type ProductForm = { name: string };
 type VariantForm = {
   product_id: string; type_name: string; weight: string;
   purity: string; image_url: string; description: string;
+  /** berat kirim per keping (gram, termasuk kemasan) — kosong = perkiraan */
+  ship_weight: string;
 };
 
 const INIT_PRICE: PriceForm = { brand_id: "", variant_id: "", harga_beli: "", harga_buyback: "", image_url: "", description: "" };
 const INIT_BRAND: BrandForm = { name: "" };
 const INIT_PRODUCT: ProductForm = { name: "" };
-const INIT_VARIANT: VariantForm = { product_id: "", type_name: "", weight: "", purity: "999.9", image_url: "", description: "" };
+const INIT_VARIANT: VariantForm = { product_id: "", type_name: "", weight: "", purity: "999.9", image_url: "", description: "", ship_weight: "" };
 
 // Gambar yang sudah ada di /public, ditawarkan sebagai pilihan cepat.
 const IMAGE_PRESETS = ["/1per4-DINAR.png", "/1per2-DINAR.png", "/1-DINAR.png", "/BLKLG-DINAR.png"];
@@ -240,6 +243,8 @@ export default function AdminPage() {
     if (!variantForm.product_id) { toast.error("Pilih produk terlebih dahulu"); return; }
     if (!type_name) { toast.error("Nama tipe/varian wajib diisi"); return; }
     if (Number.isNaN(weight) || weight <= 0) { toast.error("Berat harus angka lebih dari 0"); return; }
+    const shipWeight = variantForm.ship_weight.trim() === "" ? null : Number(variantForm.ship_weight);
+    if (shipWeight !== null && (!Number.isFinite(shipWeight) || shipWeight <= 0)) { toast.error("Berat kirim harus angka lebih dari 0 (atau kosongkan)"); return; }
     try {
       setVariantSubmitting(true);
       await save("variants", editingVariantId, {
@@ -247,6 +252,7 @@ export default function AdminPage() {
         purity: variantForm.purity.trim() || "999.9",
         image_url: variantForm.image_url.trim(),
         description: variantForm.description.trim(),
+        ship_weight: shipWeight,
       });
       toast.success(editingVariantId ? "Varian berhasil diperbarui" : "Varian berhasil ditambahkan");
       setVariantForm(INIT_VARIANT); setEditingVariantId(null);
@@ -532,6 +538,19 @@ export default function AdminPage() {
               )}
             </div>
             <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-2">
+                Berat kirim / keping (gram) <span className="font-normal text-gray-400">opsional</span>
+              </label>
+              <input
+                type="number" min={0} step="0.1"
+                value={variantForm.ship_weight}
+                onChange={(e) => setVariantForm((v) => ({ ...v, ship_weight: e.target.value }))}
+                className="w-full px-4 py-3 border border-[#908974]/40 rounded-xl focus:outline-none focus:border-[#1c424f]"
+                placeholder={variantForm.weight ? `perkiraan ${Number(variantForm.weight) + DEFAULT_PACKAGING_GRAM}` : "berat emas + kemasan"}
+              />
+              <p className="mt-1 text-xs text-gray-500">Berat paket per keping termasuk kartu sertifikat & box, untuk menghitung ongkir.</p>
+            </div>
+            <div>
               <label className="block text-sm font-semibold text-gray-700 mb-2">Kadar emas (Au)</label>
               <input
                 type="text"
@@ -599,6 +618,7 @@ export default function AdminPage() {
                       <th className="px-4 py-2 font-semibold">Produk</th>
                       <th className="px-4 py-2 font-semibold">Tipe / Varian</th>
                       <th className="px-4 py-2 font-semibold">Berat</th>
+                      <th className="px-4 py-2 font-semibold">Berat kirim</th>
                       <th className="px-4 py-2 font-semibold text-center">Aksi</th>
                     </tr>
                   </thead>
@@ -610,10 +630,13 @@ export default function AdminPage() {
                           <td className="px-4 py-2 border-t border-[#f2ece0] font-semibold text-[#1c424f]">{productName}</td>
                           <td className="px-4 py-2 border-t border-[#f2ece0] text-gray-800">{v.type_name}</td>
                           <td className="px-4 py-2 border-t border-[#f2ece0] text-gray-800">{v.weight} gram</td>
+                          <td className="px-4 py-2 border-t border-[#f2ece0] text-gray-800">
+                            {v.ship_weight ? `${v.ship_weight} g` : <span className="text-gray-400">± {Number(v.weight) + DEFAULT_PACKAGING_GRAM} g (perkiraan)</span>}
+                          </td>
                           <td className="px-4 py-2 border-t border-[#f2ece0] text-center">
                             <div className="flex justify-center gap-2">
                               <button
-                                onClick={() => { setEditingVariantId(v.id); setVariantForm({ product_id: v.product_id, type_name: v.type_name, weight: String(v.weight), purity: v.purity ?? "999.9", image_url: v.image_url ?? "", description: v.description ?? "" }); }}
+                                onClick={() => { setEditingVariantId(v.id); setVariantForm({ product_id: v.product_id, type_name: v.type_name, weight: String(v.weight), purity: v.purity ?? "999.9", image_url: v.image_url ?? "", description: v.description ?? "", ship_weight: v.ship_weight ? String(v.ship_weight) : "" }); }}
                                 className="px-2.5 py-1 rounded bg-[#1c424f] text-white text-xs font-semibold hover:bg-[#15323c] transition">Ubah</button>
                               <button onClick={() => deleteVariant(v.id)}
                                 className="px-2.5 py-1 rounded border border-red-300 text-red-600 text-xs font-semibold hover:bg-red-50 transition">Hapus</button>

@@ -7,7 +7,7 @@ type Field =
   | { name: string; kind: "text"; optional?: boolean; maxLength?: number }
   | { name: string; kind: "image" } // opsional: path lokal "/..." atau URL https
   | { name: string; kind: "uuid" }
-  | { name: string; kind: "number"; min: number; exclusiveMin?: boolean };
+  | { name: string; kind: "number"; min: number; exclusiveMin?: boolean; optional?: boolean };
 
 interface Resource {
   table: string;
@@ -29,6 +29,8 @@ export const RESOURCES: Record<string, Resource> = {
       { name: "purity", kind: "text", maxLength: 20 },
       { name: "image_url", kind: "image" },
       { name: "description", kind: "text", optional: true, maxLength: 5000 },
+      // Berat paket per keping (gram, termasuk kemasan) untuk ongkir; kosong = perkiraan.
+      { name: "ship_weight", kind: "number", min: 0, exclusiveMin: true, optional: true },
     ],
   },
   prices: {
@@ -101,6 +103,11 @@ export function parseBody(
       if (typeof raw !== "string" || !UUID_RE.test(raw)) return { error: `${f.name} tidak valid` };
       values.push(raw);
     } else {
+      if (f.optional && (raw === undefined || raw === null || raw === "")) {
+        values.push(null);
+        columns.push(f.name);
+        continue;
+      }
       const n = typeof raw === "number" ? raw : Number(raw);
       if (!Number.isFinite(n) || n > 1e12 || n < f.min || (f.exclusiveMin && n === f.min)) {
         return { error: `${f.name} harus angka ${f.exclusiveMin ? ">" : "≥"} ${f.min}` };

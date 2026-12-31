@@ -59,6 +59,16 @@ export function setOrderStatus(id: string, status: TxStatus, actor: Actor | null
   return withTransaction((tx) => applyOrderStatus(tx, id, status, actor));
 }
 
+/** Jumlah keping yang saat ini terpotong dari stok untuk pesanan ini (riwayat stok: keluar − kembali). */
+async function stockTakenForOrder(tx: Tx, priceId: string, orderNumber: string): Promise<number> {
+  const r = await tx.queryOne<{ n: number }>(
+    `SELECT COALESCE(-SUM(change), 0)::int AS n FROM stock_movements
+      WHERE price_id = $1 AND ref = $2 AND reason IN ('order', 'order_cancel')`,
+    [priceId, orderNumber],
+  );
+  return Math.max(0, r?.n ?? 0);
+}
+
 /** Baris produk pesanan, dikunci untuk perubahan status (urut harga agar tidak saling menunggu). */
 interface LockedOrderItem { id: string; variant_id: string; brand_id: string; quantity: number; stock_held: boolean; label: string }
 async function lockOrderItems(tx: Tx, orderId: string): Promise<LockedOrderItem[]> {
@@ -91,25 +101,34 @@ export async function applyOrderStatus(tx: Tx, id: string, status: TxStatus, act
     if (status === "completed" && old.delivery_method === "delivery" && old.ongkir === null) {
       throw new BusinessError("Isi ongkos kirim terlebih dahulu sebelum menyelesaikan pesanan (isi 0 bila gratis ongkir).");
     }
-    // Stok per baris mengikuti stock_held (false = baris melebihi stok, stok belum dipotong):
-    // - batal: stok yang ditahan dikembalikan
-    // - selesai: stok semua baris wajib terpotong (ditolak bila ada barang yang belum cukup)
-    // - menunggu / dikonfirmasi: stok dipotong bila cukup; bila tidak, baris tetap menunggu stok
+    // Stok per baris dihitung dari RIWAYAT STOK pesanan ini (bukan ditebak dari flag), sehingga benar juga
+    // untuk pesanan yang dibuat sebelum stok produknya mulai dilacak:
+    // - batal: hanya stok yang benar-benar pernah dipotong untuk pesanan ini yang dikembalikan
+    // - selesai: sisa yang belum dipotong dipotong sekarang (ditolak bila stok belum cukup)
+    // - menunggu / dikonfirmasi: dipotong bila cukup; bila tidak, baris tetap menunggu stok
+    // Produk yang stoknya tidak dilacak (NULL) tidak mengubah stok.
     const items = await lockOrderItems(tx, id);
     let allHeld = true;
     for (const it of items) {
       const row = await lockPriceRow(tx, it.variant_id, it.brand_id);
-      let held = it.stock_held;
-      if (!isActive(status) && held) {
-        await changeStock(tx, row, it.quantity, "order_cancel", old.order_number);
+      const tracked = !!row && row.stock !== null;
+      const taken = tracked ? await stockTakenForOrder(tx, row!.id, old.order_number) : 0;
+      let held: boolean;
+      if (!isActive(status)) {
+        if (taken > 0) await changeStock(tx, row, taken, "order_cancel", old.order_number);
         held = false;
-      } else if (isActive(status) && !held) {
-        const enough = !row || row.stock === null || row.stock >= it.quantity;
-        if (status === "completed" && !enough) {
-          throw new BusinessError(`Stok ${it.label} belum cukup untuk pesanan ini. Tambahkan stok (Set / Masuk dari pusat) terlebih dahulu.`);
-        }
-        if (enough) {
-          await changeStock(tx, row, -it.quantity, "order", old.order_number);
+      } else if (!tracked) {
+        held = true;
+      } else {
+        const need = it.quantity - taken;
+        if (need > 0) {
+          const enough = row!.stock! >= need;
+          if (status === "completed" && !enough) {
+            throw new BusinessError(`Stok ${it.label} belum cukup untuk pesanan ini. Tambahkan stok (Set / Masuk dari pusat) terlebih dahulu.`);
+          }
+          if (enough) await changeStock(tx, row, -need, "order", old.order_number);
+          held = enough;
+        } else {
           held = true;
         }
       }

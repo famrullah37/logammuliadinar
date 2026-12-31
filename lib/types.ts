@@ -8,6 +8,8 @@ export interface ProductVariant {
   product_id: string;
   type_name: string;
   weight: number;
+  /** berat kirim per keping (gram, termasuk kemasan); null = perkiraan */
+  ship_weight?: number | null;
   purity?: string;
   image_url?: string | null;
   description?: string | null;
@@ -79,6 +81,7 @@ export interface OrderItem {
   product_name: string;
   type_name: string;
   weight: number;
+  ship_weight?: number | null;
   purity: string;
   brand_name: string;
 }

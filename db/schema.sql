@@ -420,3 +420,8 @@ ALTER TABLE buyback_requests ALTER COLUMN variant_id DROP NOT NULL;
 ALTER TABLE buyback_requests ALTER COLUMN brand_id DROP NOT NULL;
 ALTER TABLE buyback_requests ALTER COLUMN quantity DROP NOT NULL;
 ALTER TABLE buyback_requests ALTER COLUMN harga_buyback DROP NOT NULL;
+
+-- Berat kirim per pecahan (31 Des 2026): berat paket dalam gram (emas + kemasan, kartu sertifikat, box),
+-- untuk menghitung berat kiriman pesanan & ongkir. NULL = perkiraan (berat emas + 15 g kemasan).
+
+ALTER TABLE product_variants ADD COLUMN IF NOT EXISTS ship_weight numeric CHECK (ship_weight > 0);
